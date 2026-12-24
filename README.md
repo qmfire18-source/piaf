@@ -33,7 +33,7 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 - **A bird that keeps watch.** It lives beside the notch, or in the middle of the menu bar on a Mac without one, and it is always there. Still: nothing happens. Grey light: Claude works. When Claude is done, it opens with the start of the answer, then keeps a green light until you write again, even if tasks go on in the background. Click it to see your last sessions, what they are doing and what Claude answered.
 - **Lives with your widgets.** Close the bar and it glides back to its place on the desktop, under your windows. Drag it, and it floats above everything again.
 - **Answers you can read.** Titles, lists, tables and code are laid out, and a button copies the answer. A link to a file opens it in VS Code, at the right line.
-- **Light and quiet.** Plain Swift, no third-party code, about 40 MB of memory. It never takes the keyboard until you call it.
+- **Light and quiet.** Plain Swift, no third-party code, about 70 MB of memory and 1% of one core at rest. It never takes the keyboard until you call it.
 
 | | |
 |---|---|
