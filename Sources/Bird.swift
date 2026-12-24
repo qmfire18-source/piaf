@@ -106,8 +106,8 @@ struct Moment {
 
 /// A flight is written once, sixty moments a second, and its drawings are made once, on one sheet. Core Animation plays them: the app itself has nothing to do.
 @MainActor final class Flight {
-    enum Kind: Hashable { case round(room: Double), hover, landing }
-    static let rate = 60.0, cell = 1.4  // the open wings are wider than the bird
+    enum Kind: Hashable { case round(room: Double), hover, landing, perched }
+    static let rate = 60.0, beat = 17 / 60.0, cell = 1.4  // the open wings are wider than the bird
     private static var ready: [String: Flight] = [:]
     static func of(_ k: Kind, _ size: Double) -> Flight { let id = "\(k) \(size)"; if let f = ready[id] { return f }; let f = Flight(k, size); ready[id] = f; return f }
 
@@ -118,6 +118,9 @@ struct Moment {
         case .round(let room): moments = Flight.play(2 * Flight.half) { Flight.round($0, size, room) }; still = moments.count / 4; loops = true
         case .hover: moments = Flight.play(3.9) { Flight.hover($0, size) }; still = moments.count * 7 / 10; loops = true
         case .landing: moments = Flight.play(1.25) { Flight.landing($0, size) } + [Moment(pose: .rest, x: size / 2, y: size / 2)]; still = moments.count - 1; loops = false
+        case .perched:  // three beats on the spot, then at rest, then the eye shut
+            moments = Flight.play(3 * Flight.beat) { t in let b = t / Flight.beat, k = ((b - floor(b)) * 17).rounded() / 17; return Moment(pose: Pose(beat: k == 1 ? 0 : k), x: size / 2, y: size / 2 + (cos(.pi * Pose.stroke(k - 0.07)) - 1) * size * 0.03) }
+                + [Pose.rest, .blink].map { Moment(pose: $0, x: size / 2, y: size / 2) }; still = moments.count - 2; loops = false
         }
         var seen: [Pose: Int] = [:], poses: [Pose] = []; let which = moments.map { m in seen[m.pose] ?? { seen[m.pose] = poses.count; poses.append(m.pose); return poses.count - 1 }() }
         let side = (size * Flight.cell).rounded(.up), cols = Int(Double(poses.count).squareRoot().rounded(.up)), rows = (poses.count + cols - 1) / cols
@@ -169,29 +172,12 @@ struct Moment {
 /// At rest it holds its wings up, blinks, and beats them now and then. Asleep, it does not move at all. To say hello, it flies in and lands.
 struct Bird: View {
     var size: CGFloat = 24, awake = true, hello = false, moving = true
-    @State private var from: Date?
-    @State private var blink = false
     @State private var landed = false
-    private let tempo = 0.28
-    private var calm: Bool { !moving || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var calm: Bool { !moving || !awake || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var body: some View {
         ZStack {
-            if hello, !landed, !calm { Flying(kind: .landing, size: size, room: 0, moving: true) } else {
-                TimelineView(.animation(minimumInterval: 1 / 40, paused: from == nil)) { t in
-                    let beat = from.map { max(0, t.date.timeIntervalSince($0)) / tempo }
-                    let pose = beat.map { Pose(beat: $0) } ?? (!awake ? .asleep : blink ? .blink : .rest)
-                    Canvas { c, _ in BirdArt.draw(c, size, pose) }.frame(width: size, height: size).offset(y: beat.map { (cos(.pi * Pose.stroke($0 - 0.07)) - 1) * size * 0.03 } ?? 0)
-                }
-            }
-        }.frame(width: size, height: size).task(id: awake && moving) {
-            guard awake, !calm else { return }
-            if hello, !landed { try? await Task.sleep(for: .seconds(1.3)); landed = true }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(.random(in: 2 ... 4))); blink = true; try? await Task.sleep(for: .milliseconds(130)); blink = false
-                try? await Task.sleep(for: .seconds(.random(in: 0.6 ... 2.4))); if Task.isCancelled { return }
-                from = .now; try? await Task.sleep(for: .seconds(tempo * Double(Int.random(in: 1 ... 3)))); from = nil
-            }
-        }
+            if calm { Canvas { c, _ in BirdArt.draw(c, size, awake ? .rest : .asleep) } } else { Flying(kind: hello && !landed ? .landing : .perched, size: size, room: 0, moving: true).id(landed) }
+        }.frame(width: size, height: size).task { guard hello, !landed else { return }; try? await Task.sleep(for: .seconds(1.3)); landed = true }
     }
 }
 
@@ -209,13 +195,14 @@ private struct Flying: NSViewRepresentable {
 }
 
 final class FlightView: NSView {
-    private let flight: Flight, all: NSSize, bird = CALayer(), carrier = CALayer(); private var trail: [CALayer] = []
+    private let flight: Flight, kind: Flight.Kind; private var next: DispatchWorkItem?
+    private let all: NSSize, bird = CALayer(), carrier = CALayer(); private var trail: [CALayer] = []
     var moving = false { didSet { if moving != oldValue { play() } } }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { all }
 
     init(_ kind: Flight.Kind, _ size: CGFloat, _ room: CGFloat) {
-        flight = .of(kind, size); all = NSSize(width: room + size, height: size + (kind == .landing ? 0 : room > 0 ? 7 : 2)); super.init(frame: NSRect(origin: .zero, size: all)); wantsLayer = true
+        flight = .of(kind, size); self.kind = kind; all = NSSize(width: room + size, height: size + (kind == .landing || kind == .perched ? 0 : room > 0 ? 7 : 2)); super.init(frame: NSRect(origin: .zero, size: all)); wantsLayer = true
         if room > 0 {
             let n = 24, lap = 2 * Flight.half
             trail = (0 ..< n).map { i in
@@ -230,9 +217,21 @@ final class FlightView: NSView {
     required init?(coder: NSCoder) { nil }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); play() }
 
+    /// At rest: between two beats nothing is drawn, and nothing runs.
+    private func perch() {
+        func then(_ s: Double, _ f: @escaping (FlightView) -> Void) { let w = DispatchWorkItem { [weak self] in if let self { f(self) } }; next = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w) }
+        func eye(_ shut: Bool) { CATransaction.begin(); CATransaction.setDisableActions(true); bird.contentsRect = flight.places[flight.still + (shut ? 1 : 0)]; CATransaction.commit() }
+        then(.random(in: 2 ... 4)) { v in eye(true); then(0.13) { _ in eye(false); then(.random(in: 0.6 ... 2.4)) { v in
+            let n = Int.random(in: 1 ... 3), k = Array(v.flight.moments.indices.prefix(n * 17)) + [v.flight.still], time = Double(k.count) / Flight.rate
+            for (l, path, all) in [(v.bird, "contentsRect", k.map { v.flight.places[$0] as Any }), (v.carrier, "position", k.map { CGPoint(x: v.flight.moments[$0].x, y: v.flight.moments[$0].y) as Any })] {
+                let a = CAKeyframeAnimation(keyPath: path); a.values = all; a.duration = time; a.calculationMode = path == "position" ? .linear : .discrete; l.add(a, forKey: path)
+            }
+            then(time) { $0.perch() }
+        } } }
+    }
     private func play() {
-        for l in [bird, carrier] + trail { l.removeAllAnimations() }
-        guard moving, window != nil else { return }
+        for l in [bird, carrier] + trail { l.removeAllAnimations() }; next?.cancel()
+        guard moving, window != nil else { return }; if kind == .perched { return perch() }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {  // it stays where it is, and breathes
             guard flight.loops else { return }
             let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 1; a.toValue = 0.5; a.duration = 1.2; a.autoreverses = true; a.repeatCount = .infinity; a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); bird.add(a, forKey: "breath"); return

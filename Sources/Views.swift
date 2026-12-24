@@ -70,6 +70,7 @@ struct BarView: View {
                 Dot(busy: false, done: false, open: bar.session?.isOpen ?? true, moving: bar.inSight && !still).opacity(bar.busy || isDone ? 0 : 1).accessibilityHidden(bar.busy || isDone).frame(width: bar.busy || isDone ? 0 : 26)
                 picker.font(.system(size: 13, weight: .semibold)); Spacer(minLength: 0)
                 RoundButton(icon: "arrow.up.forward.app", help: T("Open this session (⌘O)", "Ouvrir cette discussion (⌘O)")) { bar.open() }
+                more
                 if bar.pinned { RoundButton(icon: "macwindow.on.rectangle", help: T("Float above the windows (or drag it)", "Détacher, au-dessus des fenêtres (ou fais-le glisser)")) { bar.float(); bar.show() } }
                 else { RoundButton(icon: "chevron.down", help: T("Back to the bar (⌘E)", "Revenir à la barre (⌘E)")) { bar.expand(false) }; home }
             }.padding(.horizontal, 14).padding(.vertical, 10).animation(.easeInOut(duration: 0.3), value: bar.busy)
@@ -89,6 +90,10 @@ struct BarView: View {
             } }
         }
     }
+    private var more: some View {  // the same menu as a right click
+        Button { bar.openMenu() } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.dim).frame(width: 20, height: 30).contentShape(Rectangle()) }
+            .buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 6)).help(T("Menu", "Menu")).accessibilityLabel(T("Menu", "Menu"))
+    }
     private var home: some View { RoundButton(icon: "xmark", help: T("Put away on the desktop (\(bar.shortcut) brings it back)", "Ranger sur le bureau (\(bar.shortcut) la rappelle)")) { bar.pin() } }
     private var picker: some View {
         Menu {
@@ -100,15 +105,19 @@ struct BarView: View {
     }
     @ViewBuilder private var notice: some View {
         if !bar.notice.text.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            let stack = bar.pinned || !bar.notice.other.isEmpty, l = stack ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 7)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+            l {
                 Text(bar.notice.text).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                if !bar.notice.button.isEmpty { Button(action: bar.notice.act) { Text(bar.notice.button).fontWeight(.semibold).lineLimit(1).fixedSize().contentShape(Rectangle()) }.buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 5)) }
+                HStack(spacing: 16) {
+                    if !bar.notice.other.isEmpty { Button(action: bar.notice.instead) { Text(bar.notice.other).foregroundStyle(Color.dim).lineLimit(1).fixedSize().contentShape(Rectangle()) }.buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 5)) }
+                    if !bar.notice.button.isEmpty { Button(action: bar.notice.act) { Text(bar.notice.button).fontWeight(.semibold).lineLimit(1).fixedSize().contentShape(Rectangle()) }.buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 5)) }
+                }
             }.font(.system(size: 11.5)).padding(.horizontal, 18).padding(.top, 10)
         }
     }
     private var prompt: String {
         if bar.preparing { return T("One second…", "Une seconde…") }
-        if bar.listening { return T("Speak, it writes as you go", "Parle, ça s'écrit en direct") }
+        if bar.listening { return T("I am listening, speak", "Je t'écoute, parle") }
         if bar.busy, !bar.expanded { return T("Claude is working", "Claude travaille") }
         return T("Write to Claude", "Écris à Claude") + (bar.knowsShortcut ? "" : "  \(bar.shortcut)")
     }
@@ -119,16 +128,28 @@ struct BarView: View {
             Field(bar: bar, prompt: prompt, lines: bar.pinned ? 5 : bar.expanded ? 8 : 10)
                 .overlay(alignment: .topLeading) { if bar.draft.isEmpty { Text(prompt).font(.system(size: 14)).foregroundStyle(Color.dim).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) } }
                 .padding(.vertical, 6.5).padding(.leading, bar.expanded ? 5 : 0)
-            RoundButton(icon: bar.listening ? "waveform" : "mic.fill", help: bar.listening ? T("Stop listening", "Arrêter la dictée") : T("Dictate (⌘D, or ⌃⌥V from anywhere)", "Dicter (⌘D, ou ⌃⌥V de partout)"), filled: bar.listening) { bar.dictate() }
-                .opacity(bar.preparing ? 0.5 : 1).background { if bar.listening { Level(meter: bar.meter) } }
-            if !bar.expanded, !writing { RoundButton(icon: "chevron.up", help: T("Show the conversation (⌘E)", "Voir la conversation (⌘E)")) { bar.expand(true) }; home }
+            if bar.listening { Listening(bar: bar, meter: bar.meter) } else { RoundButton(icon: "mic.fill", help: T("Dictate (⌘D, or ⌃⌥V from anywhere)", "Dicter (⌘D, ou ⌃⌥V de partout)")) { bar.dictate() }.opacity(bar.preparing ? 0.5 : 1) }
+            if !bar.expanded, !writing { more; RoundButton(icon: "chevron.up", help: T("Show the conversation (⌘E)", "Voir la conversation (⌘E)")) { bar.expand(true) }; home }
             if bar.canStop { RoundButton(icon: "stop.fill", help: T("Stop Claude", "Arrêter Claude"), filled: true) { bar.stop() } }
             else { RoundButton(icon: "arrow.up", help: T("Send (Return)", "Envoyer (Entrée)"), filled: true) { bar.send(); bar.focusRequest += 1 }.opacity(bar.draft.isEmpty ? 0.45 : 1) }
         }.padding(.horizontal, 13).padding(.vertical, 11)
     }
 }
-@MainActor final class Meter: ObservableObject { @Published var level: Float = 0 }
-struct Level: View {  // the voice, around the microphone: the only thing drawn again at each sound
+@MainActor final class Meter: ObservableObject {
+    @Published var levels = [Float](repeating: 0, count: 7)  // the last sounds, the newest at the end
+    func add(_ l: Float) { levels = levels.dropFirst() + [l] }
+    func clear() { levels = levels.map { _ in 0 } }
+}
+/// The microphone is open: your voice moves in it, and a click stops it. It is the only thing drawn again at each sound.
+struct Listening: View {
+    @ObservedObject var bar: Bar
     @ObservedObject var meter: Meter
-    var body: some View { Circle().fill(.white.opacity(0.22)).scaleEffect(1 + CGFloat(meter.level) * 0.7).animation(.easeOut(duration: 0.12), value: meter.level) }
+    var body: some View {
+        Button { bar.dictate() } label: {
+            HStack(spacing: 8) {
+                HStack(spacing: 2) { ForEach(Array(meter.levels.enumerated()), id: \.offset) { _, l in Capsule().frame(width: 2.5, height: 4 + 14 * CGFloat(l).squareRoot()) } }.frame(height: 18).animation(.easeOut(duration: 0.1), value: meter.levels)
+                Image(systemName: "stop.fill").font(.system(size: 11))
+            }.foregroundStyle(Color.ink).padding(.horizontal, 11).frame(height: 30).background(Capsule().fill(.white)).contentShape(Capsule())
+        }.buttonStyle(.plain).ring(Capsule()).opacity(bar.finishing ? 0.5 : 1).help(T("Listening. Click to stop (⌘D)", "J'écoute. Clique pour arrêter (⌘D)")).accessibilityLabel(T("Listening, stop", "J'écoute, arrêter"))
+    }
 }

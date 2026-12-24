@@ -75,6 +75,16 @@ enum Mailbox {
     }
     static var isOn: Bool { (try? String(contentsOf: Paths.claude.appendingPathComponent("settings.json"), encoding: .utf8))?.contains("piaf-hook.sh") ?? false }
 
+    /// Is the hook of this session waiting for a message? It is, from the end of an answer until the next message.
+    static func listens(_ id: String) -> Bool { (try? String(contentsOf: Paths.inbox.appendingPathComponent(id + "/.watch"), encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }.map { kill($0, 0) == 0 } ?? false }
+    /// The messages that nobody took in ten seconds. Moving the file away first makes sure that the hook does not deliver it too.
+    static func takeBack(_ id: String) -> [String] {
+        messages(id).filter { !$0.delivered && $0.date < .now - 10 }.sorted { $0.date < $1.date }.compactMap { m in
+            let f = Paths.inbox.appendingPathComponent(id + "/" + String(format: "%.3f", m.date.timeIntervalSince1970) + ".txt"), to = f.appendingPathExtension("back")
+            guard (try? FileManager.default.moveItem(at: f, to: to)) != nil else { return nil }; try? FileManager.default.removeItem(at: to); return m.text
+        }
+    }
+
     static func post(_ text: String, to id: String) throws {
         let box = Paths.inbox.appendingPathComponent(id), name = String(format: "%.3f", Date.now.timeIntervalSince1970), tmp = box.appendingPathComponent("." + name)
         try FileManager.default.createDirectory(at: box, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

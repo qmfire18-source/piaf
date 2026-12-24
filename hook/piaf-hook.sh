@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Hands the messages written in Piaf to the right Claude Code session. Claude Code runs it from ~/.claude/settings.json:
 #   piaf-hook.sh tool   after each tool call: delivers the message while Claude works
 #   piaf-hook.sh wait   when Claude is done: waits in the background, and wakes it up at the first message
@@ -29,11 +29,12 @@ tool)
 
 $T" osascript -l JavaScript -e 'JSON.stringify({hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $.NSProcessInfo.processInfo.environment.objectForKey("TXT").js}})' ;;
 wait)
-    echo $$ > "$D/.watch"; P=$PPID
+    echo $$ > "$D/.watch"; P=$PPID; N="$D/.nap$$"
+    if mkfifo "$N" 2>/dev/null && exec 3<>"$N"; then rm -f "$N"; nap() { read -r -t 1 _ <&3; }; else nap() { sleep 1; }; fi  # one second without starting a program
     while :; do
-        [ "$(cat "$D/.watch" 2>/dev/null)" = $$ ] || exit 0  # a newer watch took over
+        W=""; read -r W 2>/dev/null < "$D/.watch"; [ "$W" = $$ ] || exit 0  # a newer watch took over
         kill -0 "$P" 2>/dev/null || { rm -f "$D/.watch"; exit 0; }  # the session is closed
         if take; then rm -f "$D/.watch"; printf '%s\n\n%s' "$HEAD" "$T" >&2; exit 2; fi
-        sleep 1
+        nap
     done ;;
 esac

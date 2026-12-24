@@ -37,8 +37,10 @@ struct Field: NSViewRepresentable {
     func updateNSView(_ s: NSScrollView, context: Context) {
         guard let t = s.documentView as? NSTextView else { return }
         if t.string != bar.draft {  // dictated, sent or given back
-            t.string = bar.draft; let n = NSRange(location: (t.string as NSString).length, length: 0); t.setSelectedRange(n)
-            DispatchQueue.main.async { t.scrollRangeToVisible(n) }
+            let old = t.selectedRange(), atEnd = NSMaxRange(old) >= (t.string as NSString).length
+            t.string = bar.draft; let end = (t.string as NSString).length  // the caret stays where you are correcting
+            let n = atEnd || NSMaxRange(old) > end ? NSRange(location: end, length: 0) : old; t.setSelectedRange(n)
+            if atEnd { DispatchQueue.main.async { t.scrollRangeToVisible(n) } }
         }
         let c = context.coordinator, r = bar.focusRequest
         if c.asked != r { c.asked = r; take(t, 12) }

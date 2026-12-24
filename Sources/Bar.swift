@@ -3,7 +3,15 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-final class BarPanel: NSPanel {
+/// A window where the right click opens the menu of Piaf, wherever the icon of the menu bar is (a notch often hides it).
+class MenuPanel: NSPanel {
+    static var tracking = false
+    var menuFor: (NSEvent) -> NSMenu? = { _ in nil }
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .rightMouseDown || e.type == .leftMouseDown && e.modifierFlags.contains(.control), let v = contentView, let m = menuFor(e) { Self.tracking = true; NSMenu.popUpContextMenu(m, with: e, for: v); Self.tracking = false } else { super.sendEvent(e) }
+    }
+}
+final class BarPanel: MenuPanel {
     weak var bar: Bar?
     var asleep = true  // opening Piaf takes nothing from the app you are in
     override var canBecomeKey: Bool { !asleep }
@@ -17,14 +25,14 @@ final class BarPanel: NSPanel {
     }
 }
 
-/// The line above the text field: what happened, and at most one thing to do about it.
-struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
+/// The line above the text field: what happened, and what to do about it.
+struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> Void = {}, other = "", instead: @MainActor () -> Void = {} }
 
 @MainActor final class Bar: NSObject, ObservableObject, NSWindowDelegate {
     @Published var sessions: [Session] = []
     @Published var chosen = UserDefaults.standard.string(forKey: "session") ?? ""
     @Published var messages: [Message] = []
-    @Published var draft = "" { didSet { if listening, draft != heard { Task { await stopDictation(keep: true) } } } }  // corrected by hand: the keyboard wins
+    @Published var draft = "" { didSet { if draft != oldValue { edited() } } }
     @Published var expanded = false
     @Published var pinned = false  // lying on the desktop, under the windows, like a widget
     @Published var fresh: Message?  // the answer Claude just finished
@@ -34,14 +42,16 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
     @Published private var sent: [String: [Message]] = [:]  // what you wrote to them: the first one is being answered, the others wait
     @Published var listening = false
     @Published var preparing = false  // the microphone is not open yet
+    @Published var finishing = false  // it is closed, the last words are being written
     @Published var typing = false  // the keyboard is here
     let meter = Meter()
     @Published var done: Set<String> = []  // finished, and you have not written since
     let beacon = Beacon()
     private var states: [String: Session] = [:], quiet: [String: Int] = [:]
-    private var dictation: Any?, typed = "", heard = ""
+    private var dictation: Any?, ending: Task<Void, Never>?, typed = "", heard = "", hint = false  // hint: the notice comes from the dictation
+    private var waiting: (id: String, text: String)?  // goes to this session as soon as it can hear the bar
     private var starting: [String: Session] = [:], stopped: Set<String> = [], picked: String?
-    private var reveal = false  // show the last answer, not an empty bar
+    private var looks = 0, reveal = false  // show the last answer, not an empty bar
     var over = false  // the mouse is on the bar: nothing leaves by itself
     var reading = false  // you went back up in the conversation: nothing moves
     static let new = "new"
@@ -59,7 +69,9 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
     var canStop: Bool { draft.isEmpty && session.map { running[$0.id] != nil } == true }
     /// Where a new session starts: the folder you picked, or the one of the most recent session.
     var folder: String { picked ?? sessions.first?.folder ?? NSHomeDirectory() }
-    func say(_ t: String = "", _ b: String = "", _ act: @escaping @MainActor () -> Void = {}) { notice = Notice(text: t, button: b, act: act) }
+    func say(_ t: String = "", _ b: String = "", _ act: @escaping @MainActor () -> Void = {}) { hint = false; notice = Notice(text: t, button: b, act: act) }
+    /// The same, for a moment.
+    private func whisper(_ t: String) { say(t); let i = notice.id; DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { if self.notice.id == i { self.say() } } } }
 
     // MARK: Window
 
@@ -75,11 +87,14 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
         }, 1, &kind, Unmanaged.passUnretained(self).toOpaque(), nil)
         register()
         beacon.answer = { [weak self] c in
-            guard let self else { return }; if self.session?.id != c.id { self.choose(c.id) }; self.beacon.forget(c.id)
+            guard let self else { return }; if self.session?.id != c.id { self.choose(c.id) }; self.beacon.forget(c.id); self.beacon.become(.small)
             if c.asks { self.open(); return }
             self.reveal = true; if self.pinned { self.float(); self.called = true }; self.show()
         }
-        schedule()
+        beacon.visit = { [weak self] id in guard let self else { return }; if self.session?.id != id { self.choose(id) }; self.beacon.forget(id); self.beacon.become(.small); self.open() }
+        beacon.ask = { [weak self] id in self?.queue.async { let t = Self.lastAnswer(id); DispatchQueue.main.async { MainActor.assumeIsolated { if self?.beacon.texts[id] != t { self?.beacon.texts[id] = t } } } } }
+        beacon.menu = { [weak self] in self?.menu() }; beacon.fill = { [weak self] in self?.tell() }; item?.isVisible = defaults.bool(forKey: "noBird"); beacon.on = !defaults.bool(forKey: "noBird")
+        draft = defaults.string(forKey: "draft") ?? ""; schedule()
         Mailbox.prepare()
         if defaults.object(forKey: "visible") == nil || defaults.bool(forKey: "visible") { show(keyboard: false) }
         NSApp.deactivate(); DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self.panel?.asleep = false } }
@@ -95,7 +110,7 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
         let p = shortcut == "⌃⌘P", t = GetApplicationEventTarget()
         let r = RegisterEventHotKey(UInt32(p ? kVK_ANSI_P : kVK_ANSI_C), UInt32(controlKey | (p ? cmdKey : optionKey)), EventHotKeyID(signature: 0x50494146, id: 1), t, 0, &keys[0])
         RegisterEventHotKey(UInt32(kVK_ANSI_V), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x50494146, id: 2), t, 0, &keys[1])
-        if r != noErr { say(T("Another app already uses \(shortcut). Right-click the bird in the menu bar to pick the other shortcut.", "Une autre app utilise déjà \(shortcut). Clic droit sur l'oiseau de la barre des menus pour prendre l'autre raccourci.")) }
+        if r != noErr { say(T("Another app already uses \(shortcut). Right-click the bar to pick the other shortcut.", "Une autre app utilise déjà \(shortcut). Clic droit sur la barre pour prendre l'autre raccourci.")) }
     }
     @objc private func pickShortcut(_ i: NSMenuItem) { defaults.set(i.title, forKey: "shortcut"); register(); objectWillChange.send() }
     /// ⌘D, ⌘E, ⌘O in the bar.
@@ -108,29 +123,47 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
 
     @objc private func clicked() {
         guard NSApp.currentEvent?.type == .rightMouseUp else { return toggle() }
-        let m = NSMenu()
-        m.addItem(withTitle: panel?.isVisible == true ? T("Hide", "Cacher") : T("Show", "Afficher"), action: #selector(toggleVisible), keyEquivalent: "").target = self
-        m.addItem(withTitle: pinned ? T("Float above the windows", "Détacher, au-dessus des fenêtres") : T("Back to its place on the desktop", "Ranger à sa place sur le bureau"), action: #selector(togglePinned), keyEquivalent: "").target = self
-        if !pinned, panel?.isVisible == true { m.addItem(withTitle: T("Make this its place on the desktop", "En faire sa place sur le bureau"), action: #selector(settleHere), keyEquivalent: "").target = self }
-        let b = m.addItem(withTitle: T("The bird lands when Claude is done", "L'oiseau se pose quand Claude a fini"), action: #selector(toggleBird), keyEquivalent: ""); b.target = self; b.state = defaults.bool(forKey: "noBird") ? .off : .on
-        let d = m.addItem(withTitle: T("Send straight into open sessions", "Envoyer directement dans les discussions ouvertes"), action: #selector(toggleDirect), keyEquivalent: ""); d.target = self; d.state = Mailbox.isOn ? .on : .off
+        item?.menu = menu(); item?.button?.performClick(nil); item?.menu = nil
+    }
+    /// The same menu on the bar, on the bird at the top of the screen and in the menu bar.
+    func menu() -> NSMenu {
+        let m = NSMenu(); func add(_ t: String, _ a: Selector, _ on: Bool? = nil) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; if let on { i.state = on ? .on : .off } }
+        add(panel?.isVisible == true ? T("Hide the bar", "Cacher la barre") : T("Show the bar", "Afficher la barre"), #selector(toggleVisible))
+        add(pinned ? T("Float above the windows", "Détacher, au-dessus des fenêtres") : T("Back to its place on the desktop", "Ranger à sa place sur le bureau"), #selector(togglePinned))
+        if !pinned, panel?.isVisible == true { add(T("Make this its place on the desktop", "En faire sa place sur le bureau"), #selector(settleHere)) }
+        m.addItem(.separator()); add(T("Send straight into open sessions", "Envoi direct dans les discussions ouvertes"), #selector(toggleDirect), Mailbox.isOn)
+        add(T("Bird at the top of the screen", "Oiseau en haut de l'écran"), #selector(toggleBird), !defaults.bool(forKey: "noBird"))
         let k = NSMenu(); for t in ["⌃⌥C", "⌃⌘P"] { let x = k.addItem(withTitle: t, action: #selector(pickShortcut(_:)), keyEquivalent: ""); x.target = self; x.state = t == shortcut ? .on : .off }
         m.addItem(withTitle: T("Shortcut", "Raccourci"), action: nil, keyEquivalent: "").submenu = k
         m.addItem(.separator()); m.addItem(withTitle: T("Quit Piaf", "Quitter Piaf"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        item?.menu = m; item?.button?.performClick(nil); item?.menu = nil
+        return m
+    }
+    /// The button « … »: under the mouse, or beside the bar when it is pressed from the keyboard.
+    func openMenu() {
+        guard let p = panel else { return }; let m = NSEvent.mouseLocation
+        menu().popUp(positioning: nil, at: p.frame.contains(m) ? m : NSPoint(x: p.frame.minX + 20, y: p.frame.minY), in: nil)
+    }
+    /// A text you can copy or correct keeps its own menu.
+    private func menu(for e: NSEvent) -> NSMenu? {
+        guard let p = panel, let v = p.contentView else { return nil }; let y = e.locationInWindow.y
+        if let t = v.hitTest(v.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow) as? NSTextView, t.isEditable { return draft.isEmpty && NSPasteboard.general.types?.contains(.string) != true ? menu() : nil }
+        return expanded && y > 54 && y < p.frame.height - 52 ? nil : menu()
     }
     @objc private func toggleVisible() { panel?.isVisible == true ? hide() : show() }
     /// Asks first: this is the only thing that changes a file of Claude Code.
     @objc private func toggleDirect() {
         let on = Mailbox.isOn, a = NSAlert(); a.messageText = on ? T("Stop sending straight into open sessions?", "Ne plus envoyer directement dans les discussions ouvertes ?") : T("Send straight into open sessions?", "Envoyer directement dans les discussions ouvertes ?")
-        a.informativeText = on ? T("Piaf removes its three hooks from ~/.claude/settings.json. Your text will be copied, to paste in the session.", "Piaf retire ses trois crochets de ~/.claude/settings.json. Ton texte sera copié, à coller dans la discussion.")
-            : T("Piaf adds three hooks to ~/.claude/settings.json, next to yours, so that Claude Code picks up what you write here. A copy of the file is kept beside it. It changes no permission. Sessions already open need to be opened again once.", "Piaf ajoute trois crochets à ~/.claude/settings.json, à côté des tiens, pour que Claude Code prenne ce que tu écris ici. Une copie du fichier est gardée à côté. Aucune autorisation ne change. Les discussions déjà ouvertes sont à rouvrir une fois.")
+        a.informativeText = on ? T("Piaf removes its three hooks from ~/.claude/settings.json. It will only be able to write to closed sessions and to new ones.", "Piaf retire ses trois crochets de ~/.claude/settings.json. Il ne pourra plus écrire que dans les discussions fermées et les nouvelles.")
+            : T("Piaf adds three hooks to ~/.claude/settings.json, next to yours, so that Claude Code picks up what you write here. A copy of the file is kept beside it. It changes no permission.", "Piaf ajoute trois crochets à ~/.claude/settings.json, à côté des tiens, pour que Claude Code prenne ce que tu écris ici. Une copie du fichier est gardée à côté. Aucune autorisation ne change.")
         a.addButton(withTitle: on ? T("Turn off", "Désactiver") : T("Turn on", "Activer")); a.addButton(withTitle: T("Cancel", "Annuler")); NSApp.activate(ignoringOtherApps: true)
-        guard a.runModal() == .alertFirstButtonReturn, let js = Bundle.main.path(forResource: "settings", ofType: "js") else { return }
-        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = ["-l", "JavaScript", js, on ? "remove" : "add"]; try? p.run(); p.waitUntilExit()
-        if Mailbox.isOn == on { say(T("~/.claude/settings.json could not be changed.", "Impossible de modifier ~/.claude/settings.json.")) } else { say(on ? "" : T("On. Open your sessions again once.", "Activé. Rouvre tes discussions une fois.")) }
+        if a.runModal() == .alertFirstButtonReturn, direct(!on) { on ? say() : whisper(T("Direct sending is on.", "L'envoi direct est activé.")) }
     }
-    @objc private func toggleBird() { let off = !defaults.bool(forKey: "noBird"); defaults.set(off, forKey: "noBird"); if off { done.forEach(beacon.forget) } }
+    private func direct(_ on: Bool) -> Bool {
+        if let js = Bundle.main.path(forResource: "settings", ofType: "js") { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = ["-l", "JavaScript", js, on ? "add" : "remove"]; try? p.run(); p.waitUntilExit() }
+        if Mailbox.isOn != on { say(T("~/.claude/settings.json could not be changed.", "Impossible de modifier ~/.claude/settings.json.")) }
+        return Mailbox.isOn == on
+    }
+    @objc private func toggleBird() { let off = !defaults.bool(forKey: "noBird"); defaults.set(off, forKey: "noBird"); beacon.on = !off; item?.isVisible = off; look() }  // one bird is enough
     @objc private func togglePinned() { if pinned { float(); show() } else { show(keyboard: false); pin() } }
     @objc private func settleHere() { guard let p = panel else { return }; var r = p.frame; if !expanded { r.size.height = 300 }; defaults.set(NSStringFromRect(r), forKey: "place"); pin() }
     /// The shortcut: brings the keyboard to the bar, or gives it back. Called from its place on the desktop, the bar goes back there.
@@ -210,7 +243,7 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
         let p = BarPanel(contentRect: pinned ? place : floating, styleMask: [.nonactivatingPanel, .borderless, .resizable], backing: .buffered, defer: false)
         p.hidesOnDeactivate = false; p.isMovableByWindowBackground = true; p.isReleasedWhenClosed = false
         p.isOpaque = false; p.backgroundColor = .clear; p.appearance = NSAppearance(named: .darkAqua); dress(p); p.delegate = self
-        p.bar = self; let v = NSHostingView(rootView: BarView(bar: self)); v.sizingOptions = []; p.contentView = v; panel = p; placed = true
+        p.bar = self; p.menuFor = { [weak self] in self?.menu(for: $0) }; let v = NSHostingView(rootView: BarView(bar: self)); v.sizingOptions = []; p.contentView = v; panel = p; placed = true
     }
     private var floating: NSRect {
         if let s = defaults.string(forKey: "frame") { let k = NSRectFromString(s); if k.width >= 340, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(k) }) { return k } }
@@ -255,7 +288,7 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
 
     // MARK: Session
 
-    func choose(_ id: String) { chosen = id; defaults.set(id, forKey: "session"); messages = []; seen = nil; say(); fresh = nil; wasBusy = false; reveal = false; reading = false; refresh(force: true); focusRequest += 1 }
+    func choose(_ id: String) { chosen = id; defaults.set(id, forKey: "session"); messages = []; seen = nil; waiting = nil; say(); fresh = nil; wasBusy = false; reveal = false; reading = false; refresh(force: true); focusRequest += 1 }
 
     private func schedule() {
         timer?.invalidate()
@@ -288,33 +321,55 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
         for s in l where s.isOpen {
             let before = states[s.id]; states[s.id] = s
             if s.isBusy { quiet[s.id] = nil; rest(s.id); continue }
-            if let b = before, b.isBusy || b.since != s.since || b.asks != s.asks { quiet[s.id] = 0 }
+            if let b = before, b.isBusy || b.turns != s.turns || s.asks && !b.asks { quiet[s.id] = 0; DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { MainActor.assumeIsolated { self.look() } } }
             guard let n = quiet[s.id] else { continue }
             if n < 1 { quiet[s.id] = n + 1 } else { quiet[s.id] = nil; signal(s) }
         }
         for id in done where !l.contains(where: { $0.id == id }) { rest(id) }
+        tell(); deliver()
+    }
+    /// What the bird shows: the sessions that finished or work first, then the last ones.
+    private func tell() {
+        guard beacon.on else { return }; looks += 1; if looks % 5 == 0 { beacon.show() }  // icons may have come beside it
+        let l = sessions.map { s in
+            let c = beacon.calls.first { $0.id == s.id }, w = s.isBusy || s.goesOn || quiet[s.id] != nil || running[s.id] != nil
+            let when = beacon.shape != .open ? "" : w && c == nil ? s.goesOn ? T("in the background", "en arrière-plan") : T("working", "travaille") : s.date > .now - 60 ? T("just now", "à l'instant") : s.date.formatted(.relative(presentation: .named))
+            return Row(id: s.id, title: s.title, detail: when, state: c.map { $0.asks ? .asks : .done } ?? (w ? .works : s.isOpen ? .open : .closed))
+        }
+        beacon.update(Array((l.filter { $0.state != .open && $0.state != .closed } + l.filter { $0.state == .open || $0.state == .closed }).prefix(5)))
+    }
+    nonisolated private static func lastAnswer(_ id: String) -> String {
+        let t = Transcript.file(id).map { Transcript.read(id, $0) }?.last { !$0.mine }?.text ?? ""
+        return t.components(separatedBy: "\n").filter { !$0.isEmpty && !$0.hasPrefix("|") && !$0.hasPrefix("```") }.prefix(8).map { $0.hasPrefix("#") ? "**" + $0.drop { $0 == "#" || $0 == " " } + "**" : $0 }.joined(separator: "\n")
+    }
+    /// The text that waits in the bar leaves by itself as soon as its session can hear it, and one that nobody took comes back.
+    private func deliver() {
+        guard let s = session else { return }
+        if let w = waiting, w.id == s.id { if !s.isOpen { waiting = nil; say(T("Not sent yet. The session is closed now: press Return and it goes on here.", "Pas encore envoyé. La discussion est fermée maintenant : appuie sur Entrée, elle continue ici.")) } else if s.isBusy || Mailbox.listens(s.id) { waiting = nil; send() } }
+        guard !s.isBusy, !Mailbox.listens(s.id) else { return }
+        let back = Mailbox.takeBack(s.id); guard !back.isEmpty else { return }; messages.removeAll { !$0.delivered }
+        draft = (back + (draft.isEmpty ? [] : [draft])).joined(separator: "\n\n"); read(force: true); s.isOpen ? hold(s) : say(T("Not sent: the session was closed first. Press Return and it goes on here.", "Pas envoyé : la discussion a été fermée avant. Appuie sur Entrée, elle continue ici."))
     }
     private func rest(_ id: String) { if done.contains(id) { done.remove(id) }; beacon.forget(id); light() }
     private func signal(_ s: Session) {
-        done.insert(s.id); light(); guard !defaults.bool(forKey: "noBird") else { return }
+        done.insert(s.id); light(); guard beacon.on else { return }
         queue.async {
-            let t = Transcript.file(s.id).map { Transcript.read(s.id, $0) }?.last { !$0.mine }?.text ?? ""
-            let plain = t.components(separatedBy: "\n").first { $0.count > 3 && !$0.hasPrefix("|") && !$0.hasPrefix("#") && !$0.hasPrefix("```") } ?? ""
-            DispatchQueue.main.async { MainActor.assumeIsolated { if self.done.contains(s.id) { self.beacon.call(Call(id: s.id, title: s.title, text: plain.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: ""), asks: s.asks, app: s.app)) } } }
+            let t = Self.lastAnswer(s.id), plain = t.components(separatedBy: "\n").first { $0.count > 3 && !$0.hasPrefix("**") } ?? ""
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self.done.contains(s.id) { self.beacon.call(Call(id: s.id, title: s.title, text: plain.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: ""), asks: s.asks, app: s.app)); self.beacon.texts[s.id] = t; self.tell() } } }
         }
     }
     private func light() { item?.button?.contentTintColor = done.isEmpty ? nil : .systemGreen }
     private func read(force: Bool) {
         guard let s = session else { return }
-        let id = s.id, waiting = messages.contains { !$0.delivered }, before = seen
+        let id = s.id, pending = messages.filter { !$0.delivered }.map(\.id), before = seen
         queue.async {
             guard let f = Transcript.file(id), let a = try? FileManager.default.attributesOfItem(atPath: f.path), let n = a[.size] as? Int, let d = a[.modificationDate] as? Date else { return }
-            if !force, !waiting, let b = before, b == (n, d) { DispatchQueue.main.async { MainActor.assumeIsolated { self.finished() } }; return }
+            if !force, pending.isEmpty, let b = before, b == (n, d) { DispatchQueue.main.async { MainActor.assumeIsolated { self.finished() } }; return }
             let l = Transcript.read(id, f)
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard self.session?.id == id else { return }
                 self.seen = (n, d); if l != self.messages { self.messages = l }
-                if waiting, l.allSatisfy(\.delivered) { self.say() }
+                if !pending.isEmpty, pending.allSatisfy({ p in l.contains { $0.id == p && $0.delivered } }) { self.whisper(T("Sent: Claude has it.", "Envoyé : Claude l'a reçu.")) }
                 if self.reveal { self.reveal = false; if !self.expanded, let m = l.last(where: { !$0.mine }) { self.fresh = m; self.freshUntil = .distantFuture } }
                 self.finished()
             } }
@@ -328,26 +383,35 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
 
     // MARK: Sending
 
+    /// The text leaves the bar only when it is really on its way.
     func send() {
-        if listening { Task { await stopDictation(); send() }; return }
+        if listening || preparing { let to = chosen; Task { await stopDictation(); if chosen == to { send() } }; return }
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
-        say(); fresh = nil; reading = false
+        say(); fresh = nil; reading = false; waiting = nil
         guard let s = session, s.isOpen else { return continueAlone(t) }  // closed, or new: no need for VS Code
-        if s.asks { say(T("Claude is waiting for your choice in \(s.app).", "Claude attend ton choix dans \(s.app)."), T("Open", "Ouvrir")) { self.open() }; return }
-        rest(s.id)
-        if Mailbox.isOn {
-            do { try Mailbox.post(t, to: s.id) } catch { say(T("Not sent: ", "Pas parti : ") + error.localizedDescription); return }
-            draft = ""; read(force: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { MainActor.assumeIsolated {
-                guard self.session?.id == s.id, self.messages.contains(where: { !$0.delivered }) else { return }
-                self.say(self.busy ? T("Claude will take it after its current step.", "Claude le prendra après l'étape en cours.")
-                    : T("This session has not picked up the message yet. Restart it once if it was open before Piaf was installed.", "La discussion n'a pas encore pris le message. Si elle était ouverte avant l'installation de Piaf, ferme-la et rouvre-la une fois."))
-            } }
-        } else {
-            // Without the hook, an open session gets the text by hand.
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string); open(); draft = ""
-            say(T("Copied. In \(s.app): ⌘V, then Return.", "Copié. Dans \(s.app) : ⌘V, puis Entrée."), T("Send from here", "Envoyer d'ici")) { self.toggleDirect() }
-        }
+        if s.asks { say(T("Not sent yet: Claude is waiting for your choice in \(s.app).", "Pas encore envoyé : Claude attend ton choix dans \(s.app)."), T("Open", "Ouvrir")) { self.open() }; return }
+        guard Mailbox.isOn else { return askForDirect() }
+        guard s.isBusy || Mailbox.listens(s.id) else { return hold(s) }
+        do { try Mailbox.post(t, to: s.id) } catch { say(T("Not sent: ", "Pas envoyé : ") + error.localizedDescription); return }
+        rest(s.id); draft = ""; read(force: true)
+        say(s.isBusy ? T("On its way: Claude takes it at its next step.", "En route : Claude le prend à sa prochaine étape.") : T("On its way…", "En route…"))
+    }
+    /// One click, once: then the text that waits in the bar is sent.
+    func askForDirect() {
+        say(T("Not sent yet. To write straight into your open sessions, Piaf adds three hooks to ~/.claude/settings.json, once and for all.", "Pas encore envoyé. Pour écrire directement dans tes discussions ouvertes, Piaf ajoute trois crochets à ~/.claude/settings.json, une fois pour toutes."),
+            T("Turn on and send", "Activer l'envoi direct")) { if self.direct(true) { self.send() } }
+        notice.other = T("Open the session", "Ouvrir la discussion"); notice.instead = { self.open() }
+    }
+    /// Open since before the direct sending: Claude Code starts to listen at the end of its next answer.
+    private func hold(_ s: Session) {
+        waiting = (s.id, draft)
+        say(T("Not sent yet. This session was open before direct sending. Write it one word in \(s.app), only once: your text then leaves by itself.", "Pas encore envoyé. Cette discussion était ouverte avant l'envoi direct. Écris-lui un mot dans \(s.app), une seule fois : ton texte partira tout seul."), T("Open", "Ouvrir")) { self.open() }
+    }
+    private func edited() {
+        defaults.set(draft, forKey: "draft")  // it is still there after a restart
+        if let w = waiting, draft != w.text { waiting = nil; say() }
+        guard #available(macOS 26.0, *), listening, draft != heard, let d = dictation as? Dictation else { return }
+        d.cut(); typed = draft; heard = draft  // corrected by hand while you speak: the next words go after
     }
     /// A closed session, or a new one: Claude Code answers without a window. What you write meanwhile goes right after.
     private func continueAlone(_ t: String) {
@@ -415,21 +479,34 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
         show(); say()
         guard #available(macOS 26.0, *), Dictation.works else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) }; return }
         let d = Dictation(); dictation = d; preparing = true
-        d.onText = { [weak self] t in guard let self, self.listening else { return }; self.write(self.typed + t.trimmingCharacters(in: .whitespaces)) }
-        d.onLevel = { [weak self] l in self?.meter.level = l }
-        d.onInstall = { [weak self] in self?.say(T("First time: installing your language…", "Première fois : installation de ta langue…")) }
+        let mine = { [weak self, weak d] in self != nil && d != nil && self?.dictation as? Dictation === d }
+        d.onText = { [weak self] t in guard mine(), let self else { return }; if self.hint { self.say() }; self.hear(t) }
+        d.onLevel = { [weak self] l in self?.meter.add(l) }
+        d.onInstall = { [weak self] in guard mine() else { return }; self?.say(T("First time: your language is being installed. Speak, nothing is lost.", "Première fois : ta langue s'installe. Parle, rien n'est perdu.")); self?.hint = true }
+        d.onSilence = { [weak self] in guard mine(), let self, self.ending == nil else { return }
+            self.say(T("No sound comes from the microphone.", "Aucun son n'arrive du micro."), T("Sound settings", "Réglages du son")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input")!) }; self.hint = true }
+        d.onFail = { [weak self] e in guard mine(), let self, self.ending == nil else { return }; Task { await self.stopDictation(); self.say(T("Dictation stopped: ", "La dictée s'est arrêtée : ") + e.localizedDescription) } }
         Task {
             do {
-                try await d.start(); guard dictation as? Dictation === d else { _ = await d.stop(); return }  // stopped meanwhile
-                typed = draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? draft : draft + " "; heard = draft; preparing = false; listening = true; say()
-            } catch { if dictation as? Dictation === d { preparing = false; dictation = nil; say(error.localizedDescription) } }
+                try await d.start(); guard mine(), ending == nil else { _ = await d.stop(); return }  // stopped meanwhile
+                typed = draft; heard = draft; preparing = false; listening = true
+            } catch {
+                guard mine() else { return }; preparing = false; dictation = nil
+                if error is Dictation.Refused { say(T("Piaf may not use the microphone.", "Piaf n'a pas accès au micro."), T("Open the settings", "Ouvrir les réglages")) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) } } else { say(error.localizedDescription) }
+            }
         }
     }
-    private func write(_ t: String) { heard = t; draft = t }  // the words heard so far
-    private func stopDictation(keep: Bool = false) async {
-        guard #available(macOS 26.0, *), let d = dictation as? Dictation else { return }
-        dictation = nil; if keep || preparing { listening = false; preparing = false }
-        let t = await d.stop().trimmingCharacters(in: .whitespaces)
-        if listening { if !t.isEmpty { write(typed + t) }; listening = false }; meter.level = 0; focusRequest += 1
+    /// What was heard goes after what was already written.
+    private func hear(_ t: String) {
+        let t = t.trimmingCharacters(in: .whitespaces), glued = t.isEmpty || typed.isEmpty || typed.last!.isWhitespace || ",.;:!?…)".contains(t.first!) && t.first != ":"
+        heard = typed + (glued ? "" : " ") + t; draft = heard
+    }
+    /// The microphone closes, the last words are written, then the bar is free again. Asked twice, it stops once.
+    private func stopDictation() async {
+        if let e = ending { return await e.value }
+        guard #available(macOS 26.0, *), let d = dictation as? Dictation else { preparing = false; listening = false; return }
+        finishing = true
+        let e = Task { let t = await d.stop(); if listening { hear(t) }; if hint { say() }; dictation = nil; listening = false; preparing = false; finishing = false; meter.clear(); ending = nil; focusRequest += 1 }
+        ending = e; await e.value
     }
 }

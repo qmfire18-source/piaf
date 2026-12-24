@@ -21,16 +21,22 @@ echo "{\"pid\":$$,\"sessionId\":\"$I\",\"name\":\"Fix the login page\",\"status\
 ok "lists the open session, not the ones started by a program" "$("$P" --list)" "$I | busy | VS Code | site | Fix the login page"
 ok "reads what was said, and nothing else" "$("$P" --read $I | cut -c1-30 | tr -s ' ' | tr '\n' ';')" "ME Fix the button;CLAUDE Done, tests pass.;ME Ship it;"
 
+J="$H/.claude/projects/-Users-me-site/$I.jsonl"  # Claude Code says « busy » as long as a task runs in the background
+echo '{"type":"assistant","timestamp":"2026-01-01T10:00:08.000Z","message":{"id":"m1","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"All good."}]}}' >> "$J"
+ok "the answer is there, a task goes on in the background: it is your turn" "$("$P" --list | cut -d'|' -f2)" " open "
+echo '{"type":"assistant","isSidechain":true,"message":{"id":"m2","role":"assistant","stop_reason":"tool_use","content":[]}}' >> "$J"; ok "a subagent that works does not change that" "$("$P" --list | cut -d'|' -f2)" " open "
+echo '{"type":"user","message":{"role":"user","content":"<task-notification>done</task-notification>"}}' >> "$J"; ok "the task comes back: Claude works again" "$("$P" --list | cut -d'|' -f2)" " busy "
+
 printf '{"session_id":"%s"}' $I > "$H/me.json"; printf '{"session_id":"%s"}' $O > "$H/other.json"; printf '{"session_id":"%s","agent_id":"x"}' $I > "$H/sub.json"
 unset PIAF CLAUDE_CODE_ENTRYPOINT
-ok "hook: silent when there is nothing" "$(cat "$H/me.json" | sh hook/piaf-hook.sh tool)" ""
+ok "hook: silent when there is nothing" "$(cat "$H/me.json" | bash hook/piaf-hook.sh tool)" ""
 mkdir -p "$BOX"; printf 'Say "hi" & é' > "$BOX/1.000.txt"
-ok "hook: a subagent does not take the message" "$(cat "$H/sub.json" | sh hook/piaf-hook.sh tool)" ""
-ok "hook: silent in a run without a window" "$(cat "$H/me.json" | PIAF=1 sh hook/piaf-hook.sh tool)" ""
-ok "hook: another session does not take it" "$(cat "$H/other.json" | sh hook/piaf-hook.sh tool)" ""
-has "hook: delivers while Claude works" "$(cat "$H/me.json" | sh hook/piaf-hook.sh tool | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" 'Say "hi" & é'
-ok "hook: delivered only once" "$(cat "$H/me.json" | sh hook/piaf-hook.sh tool)" ""
-(sleep 2; printf 'Wake up' > "$BOX/2.000.txt") & OUT=$(cat "$H/me.json" | sh hook/piaf-hook.sh wait 2>&1); C=$?
+ok "hook: a subagent does not take the message" "$(cat "$H/sub.json" | bash hook/piaf-hook.sh tool)" ""
+ok "hook: silent in a run without a window" "$(cat "$H/me.json" | PIAF=1 bash hook/piaf-hook.sh tool)" ""
+ok "hook: another session does not take it" "$(cat "$H/other.json" | bash hook/piaf-hook.sh tool)" ""
+has "hook: delivers while Claude works" "$(cat "$H/me.json" | bash hook/piaf-hook.sh tool | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" 'Say "hi" & é'
+ok "hook: delivered only once" "$(cat "$H/me.json" | bash hook/piaf-hook.sh tool)" ""
+(sleep 2; printf 'Wake up' > "$BOX/2.000.txt") & OUT=$(cat "$H/me.json" | bash hook/piaf-hook.sh wait 2>&1); C=$?
 ok "hook: wakes the session up (code 2)" "$C" 2; has "hook: with the message" "$OUT" "Wake up"
 
 
@@ -54,4 +60,10 @@ mv "$H/.claude/settings.json" "$H/dotfile.json"; ln -s "$H/dotfile.json" "$H/.cl
 osascript -l JavaScript hook/settings.js add >/dev/null; osascript -l JavaScript hook/settings.js remove >/dev/null
 ok "settings: a link to your dotfiles stays a link" "$([ -L "$H/.claude/settings.json" ] && echo yes)" yes
 ok "settings: the copy is the file before Piaf" "$(grep -c piaf-hook.sh "$H/dotfile.json.before-piaf")" 0
+
+ok "the bar never copies your text in place of sending it" "$(grep -c 'setString' Sources/Bar.swift)" 0
+# the bar, with its code but without a window; the voice is a sound file, when this Mac can make one and has the engine of macOS 26
+B="$H/bar"; mkdir "$B"; cp hook/settings.js hook/piaf-hook.sh "$B/"; rm -rf "$H/.claude/settings.json" "$H/.claude/sessions"/*; echo '{}' > "$H/.claude/settings.json"
+say -o "$H/voice.aiff" "Fix the button of the login page, then look at the message that did not leave, and tell me what you changed in the project." 2>/dev/null || true
+swiftc -swift-version 5 -parse-as-library $(ls Sources/*.swift | grep -v main.swift) tests/scenario.swift -o "$B/piaf-bar-test" && "$B/piaf-bar-test" $([ -s "$H/voice.aiff" ] && echo "$H/voice.aiff") || F=1
 [ $F = 0 ] && echo "All good." ; exit $F

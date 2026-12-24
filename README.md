@@ -27,10 +27,10 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 
 ## What it does
 
-- **One bar for all your sessions.** The ones open in VS Code, in the Claude app or in a terminal, and the recent ones you closed. Pick one from the menu and write. A closed session answers in the bar. For an open one, Piaf copies your text for you to paste, until you [turn on direct sending](#sending-straight-into-an-open-session).
+- **One bar for all your sessions.** The ones open in VS Code, in the Claude app or in a terminal, and the recent ones you closed. Pick one from the menu and write. Open or closed, your text goes straight into it: a closed session answers in the bar, and an open one takes it where it lives, after you [turn on direct sending](#sending-straight-into-an-open-session), once.
 - **Works with VS Code closed.** A closed session goes on where it stopped, in its own folder, and keeps its plan, accept-edits or auto mode. In the default mode nobody is there to click Allow: Claude can read and answer, but it cannot do what you have not already allowed, and the bar says so. You can start a new session too.
-- **Dictation that does not stop at the end of a sentence.** Think, pause, go on: the text is written as you speak, and the sound never leaves your Mac (macOS 26; earlier versions use the dictation of macOS).
-- **A bird that keeps watch.** It flies while Claude works. When Claude is done, it comes out of the notch, or down from the top of the screen on a Mac without one, with the start of the answer, then stays there with a green light until you write again. In full screen too.
+- **Dictation that does not stop at the end of a sentence.** It listens from the click on. Think, pause, go on, even correct a word by hand meanwhile: the text is written as you speak, and the sound never leaves your Mac (macOS 26; earlier versions use the dictation of macOS).
+- **A bird that keeps watch.** It lives beside the notch, or in the middle of the menu bar on a Mac without one, and it is always there. Still: nothing happens. Grey light: Claude works. When Claude is done, it opens with the start of the answer, then keeps a green light until you write again, even if tasks go on in the background. Click it to see your last sessions, what they are doing and what Claude answered.
 - **Lives with your widgets.** Close the bar and it glides back to its place on the desktop, under your windows. Drag it, and it floats above everything again.
 - **Answers you can read.** Titles, lists, tables and code are laid out, and a button copies the answer. A link to a file opens it in VS Code, at the right line.
 - **Light and quiet.** Plain Swift, no third-party code, about 40 MB of memory. It never takes the keyboard until you call it.
@@ -38,6 +38,8 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 | | |
 |---|---|
 | <img src="assets/desktop.png" alt="Piaf at rest on the desktop, like a widget: the conversation and a field to write to Claude"> | <img src="assets/bird.png" alt="The bird comes out of the notch and says that Claude is done, and the bar shows the answer above the text field"> |
+
+<p align="center"><img src="assets/sessions.png" width="560" alt="The bird opened by a click: the last sessions, what they are doing, and the last answer of one of them, with a button to answer"></p>
 
 ## How to use it
 
@@ -52,18 +54,23 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 | Stop an answer the bar started | the square, in place of the send button |
 | Put it on the desktop | <kbd>✕</kbd> |
 | Take it off the desktop | drag it, or its window button |
-| Choose its place on the desktop | drag it there, then right-click the bird in the menu bar: *Make this its place on the desktop* |
+| Choose its place on the desktop | drag it there, then right-click it: *Make this its place on the desktop* |
 | Give the keyboard back to your app | <kbd>Esc</kbd> |
 | Answer when the bird calls | click its message |
-| Use another shortcut, hide the bird, quit | right-click the bird in the menu bar |
+| See your last sessions and their answers | click the bird; again, or anywhere else, to fold it |
+| Everything else: direct sending, another shortcut, hide the bar or the bird, quit | right-click the bar or the bird, or the **…** of the bar |
 
 ### Sending straight into an open session
 
 A **closed** session, or a new one, answers right in the bar.
 
-For a session that is **open** somewhere, Piaf copies your text and brings its app forward: paste it with <kbd>⌘</kbd> <kbd>V</kbd> and press Return.
+For a session that is **open** somewhere, in VS Code for instance, Piaf needs three [hooks](https://code.claude.com/docs/en/hooks) in `~/.claude/settings.json`. The first time you write to one, your text stays in the bar and Piaf asks: click *Turn on and send*, once and for all. It adds its hooks next to yours, keeps a copy of the file, and sends your text.
 
-To skip that step, right-click the bird in the menu bar and turn on *Send straight into open sessions*. Piaf then adds three [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`, next to yours, and keeps a copy of the file. Open your sessions again once, and what you write reaches Claude even while it works.
+- **Claude is working:** it takes your message after its current step, or at the end of its answer.
+- **Claude is at rest:** your message wakes the session up, in a second or two.
+- **The session was already open, and at rest, when you turned direct sending on:** Claude Code starts to listen at the end of its next answer. Your text waits in the bar; write one word in that session, only once, and it leaves by itself.
+
+A text never leaves the bar before it is really on its way, and one that no session took comes back. Claude Code shows your message to Claude as a note from a hook, not as a bubble of yours: in VS Code you see the answer, and the bar shows both.
 
 ## How it works
 
@@ -72,7 +79,8 @@ Everything happens on your Mac, with what Claude Code already writes there:
 1. **Which sessions exist** comes from `~/.claude/sessions` and `~/.claude/projects`. Piaf only reads them.
 2. **A closed session** goes on with the documented command `claude --print --resume <session>`, using your own login. Piaf never asks for a key.
 3. **An open session**, once direct sending is on, gets the message from a file in `~/Library/Application Support/Piaf/inbox`. The hook hands it over after the next tool call, or wakes the session up if it was waiting.
-4. **Without the hooks**, Piaf copies your text and opens the session with the documented link of the VS Code extension, `vscode://anthropic.claude-code/open`.
+4. **The end of an answer** is read in the conversation itself: Claude Code calls a session busy as long as a task runs in the background, even when it is your turn.
+5. **The button that opens a session** uses the documented link of the VS Code extension, `vscode://anthropic.claude-code/open`.
 
 ## Privacy and safety
 
@@ -88,6 +96,7 @@ Everything happens on your Mac, with what Claude Code already writes there:
 - On macOS 14 and 15, the voice shortcut starts the dictation of macOS, which you turn on in *System Settings › Keyboard*.
 - It reads files that Claude Code keeps for itself. A new version of Claude Code may move them; if a session no longer shows up, [open an issue](https://github.com/qmfire18-source/piaf/issues).
 - An answer given in the bar to a closed session appears in VS Code the next time you open that session.
+- The bird takes 44 points of the menu bar, on the side of the notch that your icons leave free. If the menus of an app reach that far, it steps aside while they are open.
 - It is a Mac app: there is no Windows or Linux version.
 - The bar speaks English and French, like your Mac.
 
@@ -98,7 +107,7 @@ You need Apple's command line tools with the macOS 26 SDK (`xcode-select --insta
 ```sh
 git clone https://github.com/qmfire18-source/piaf && cd piaf
 ./install.sh          # builds and installs
-sh tests/run.sh       # checks reading, sending and the hooks in a throwaway home folder
+sh tests/run.sh       # checks reading, sending, the bird, the voice and the hooks in a throwaway home folder
 ```
 
 | File | |
@@ -108,7 +117,7 @@ sh tests/run.sh       # checks reading, sending and the hooks in a throwaway hom
 | `Sources/Headless.swift` | goes on with a closed session |
 | `Sources/Bar.swift`, `Views.swift`, `Field.swift` | the bar, on the desktop and above the windows |
 | `Sources/Blocks.swift` | lays out the answers |
-| `Sources/Beacon.swift`, `Bird.swift` | the message at the notch, and the bird |
+| `Sources/Beacon.swift`, `Bird.swift` | the bird at the notch, and how it is drawn |
 | `Sources/Dictation.swift` | long dictation, on the device |
 | `hook/` | the hook, and what adds or removes it |
 
