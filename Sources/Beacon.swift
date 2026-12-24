@@ -111,6 +111,7 @@ struct BeaconView: View {
     var body: some View {
         let small = b.shape == .small, w: CGFloat = small ? b.notch.width + Beacon.wing : b.shape == .open ? 460 : 440, r: CGFloat = small ? 11 : 26
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: r, bottomTrailingRadius: r, style: .continuous)
+        let hugs = small && b.notch.width > 0, l = hugs && call == nil ? nil : light  // around the camera: a line only when Claude is done
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 switch b.shape {
@@ -120,18 +121,29 @@ struct BeaconView: View {
                 }
             }
             .frame(width: w).background { shape.fill(.black) }
-            .overlay { if let l = light { shape.stroke(LinearGradient(colors: [.clear, l.opacity(call == nil ? 0.25 : small ? 0.75 : 0.55)], startPoint: UnitPoint(x: 0.5, y: small ? 0.3 : 0.45), endPoint: .bottom), lineWidth: 1.2) } }
-            .clipShape(shape).shadow(color: call == nil ? .clear : light!.opacity(small ? 0.3 : 0.42), radius: small ? 8 : 20, y: small ? 2 : 3)
+            .overlay {
+                if let l {
+                    if hugs { shape.stroke(line(l), lineWidth: 10).mask(alignment: b.side > 0 ? .leading : .trailing) { Rectangle().frame(width: b.notch.width - r) } }
+                    else { shape.stroke(line(l), lineWidth: 1.2) }
+                }
+            }
+            .clipShape(shape).background { if hugs, let l { shape.inset(by: -1).fill(line(l)) } }
+            .shadow(color: call == nil ? .clear : light!.opacity(small ? 0.3 : 0.42), radius: small ? 8 : 20, y: hugs ? 0 : small ? 2 : 3)
             .offset(x: small && b.notch.width > 0 ? b.side * Beacon.wing / 2 : 0).onHover { b.over = $0 }
             Spacer(minLength: 0)
         }.frame(width: Beacon.big.width, height: Beacon.big.height, alignment: .top).foregroundStyle(.white)
+    }
+    /// Around the camera, the line is drawn outside the black and goes on under the camera: they touch, whatever the real edge of the camera is.
+    private func line(_ l: Color) -> LinearGradient {
+        let small = b.shape == .small
+        return LinearGradient(colors: [.clear, l.opacity(call == nil ? 0.25 : small ? 0.95 : 0.55)], startPoint: UnitPoint(x: 0.5, y: small ? 0.3 : 0.45), endPoint: .bottom)
     }
     private var perched: some View {
         Button { b.toggle() } label: {
             HStack(spacing: 3) {
                 Bird(size: 23, moving: !still && !(call == nil && b.works.isEmpty)).opacity(light == nil ? 0.8 : 1)
                 if let l = light { lamp(l, 7) }
-            }.frame(width: Beacon.wing, height: b.notch.height).contentShape(Rectangle())
+            }.frame(width: Beacon.wing, height: b.notch.width > 0 ? b.notch.height - 0.5 : b.notch.height).contentShape(Rectangle())  // macOS rounds the height of the camera housing up
         }.buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 10)).help(call.map { head + ", " + $0.title } ?? head).accessibilityLabel(head)
             .frame(maxWidth: .infinity, alignment: b.notch.width == 0 ? .center : b.side > 0 ? .trailing : .leading)
     }
