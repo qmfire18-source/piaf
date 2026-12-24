@@ -392,7 +392,9 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
             }
             return
         }
-        var c = URLComponents(string: "vscode://anthropic.claude-code/open")!
+        // VS Code, or the editor made from it that you have
+        let editor = ["vscode", "cursor", "windsurf"].first { NSWorkspace.shared.urlForApplication(toOpen: URL(string: $0 + "://file")!) != nil } ?? "vscode"
+        var c = URLComponents(string: editor + "://anthropic.claude-code/open")!
         c.queryItems = s.map { [URLQueryItem(name: "session", value: $0.id)] }
         if let u = c.url { NSWorkspace.shared.open(u) }
     }
@@ -411,7 +413,7 @@ struct Notice { var text = "", button = "", act: @MainActor () -> Void = {} }
     func dictate() {
         if listening || preparing { Task { await stopDictation() }; return }
         show(); say()
-        guard #available(macOS 26.0, *) else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) }; return }
+        guard #available(macOS 26.0, *), Dictation.works else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) }; return }
         let d = Dictation(); dictation = d; preparing = true
         d.onText = { [weak self] t in guard let self, self.listening else { return }; self.write(self.typed + t.trimmingCharacters(in: .whitespaces)) }
         d.onLevel = { [weak self] l in self?.meter.level = l }

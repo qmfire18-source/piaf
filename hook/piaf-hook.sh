@@ -27,7 +27,7 @@ tool)
     take || exit 0
     TXT="$HEAD
 
-$T" /usr/bin/python3 -c 'import json,os; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":os.environ["TXT"]}}))' ;;
+$T" osascript -l JavaScript -e 'JSON.stringify({hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $.NSProcessInfo.processInfo.environment.objectForKey("TXT").js}})' ;;
 wait)
     echo $$ > "$D/.watch"; P=$PPID
     while :; do

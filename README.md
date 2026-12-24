@@ -21,19 +21,19 @@ Type, dictate as long as you want, and let the bird tell you when Claude is done
 curl -fsSL https://raw.githubusercontent.com/qmfire18-source/piaf/main/install.sh | sh
 ```
 
-That is all: no account, no password, nothing to compile. Piaf goes in `~/Applications`, opens, and comes back at each login. You need macOS 14 or later and [Claude Code](https://code.claude.com), already signed in.
+That is all: no account, no password, nothing to compile ([read the script first](install.sh) if you like, it is short). Piaf goes in `~/Applications`, opens, and comes back at each login: macOS tells you that it added a login item. You need macOS 14 or later and [Claude Code](https://code.claude.com), already signed in.
 
 Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 
 ## What it does
 
-- **One bar for all your sessions.** The ones open in VS Code, in the Claude app or in a terminal, and the recent ones you closed. Pick one from the menu and write.
-- **Works with VS Code closed.** A closed session goes on where it stopped, in its own folder and with its own permission mode. You can start a new one too.
+- **One bar for all your sessions.** The ones open in VS Code, in the Claude app or in a terminal, and the recent ones you closed. Pick one from the menu and write. A closed session answers in the bar. For an open one, Piaf copies your text for you to paste, until you [turn on direct sending](#sending-straight-into-an-open-session).
+- **Works with VS Code closed.** A closed session goes on where it stopped, in its own folder, and keeps its plan, accept-edits or auto mode. In the default mode nobody is there to click Allow: Claude can read and answer, but it cannot do what you have not already allowed, and the bar says so. You can start a new session too.
 - **Dictation that does not stop at the end of a sentence.** Think, pause, go on: the text is written as you speak, and the sound never leaves your Mac (macOS 26; earlier versions use the dictation of macOS).
-- **A bird that keeps watch.** It flies while Claude works. When Claude is done, it comes out of the notch with the start of the answer, then stays there with a green light until you write again. In full screen too.
+- **A bird that keeps watch.** It flies while Claude works. When Claude is done, it comes out of the notch, or down from the top of the screen on a Mac without one, with the start of the answer, then stays there with a green light until you write again. In full screen too.
 - **Lives with your widgets.** Close the bar and it glides back to its place on the desktop, under your windows. Drag it, and it floats above everything again.
-- **Answers you can read.** Titles, lists, tables and code are laid out, with a Copy button on code. A link to a file opens it in VS Code, at the right line.
-- **Light and quiet.** Plain Swift, no framework, a few megabytes. It never takes the keyboard until you call it.
+- **Answers you can read.** Titles, lists, tables and code are laid out, and a button copies the answer. A link to a file opens it in VS Code, at the right line.
+- **Light and quiet.** Plain Swift, no third-party code, about 40 MB of memory. It never takes the keyboard until you call it.
 
 | | |
 |---|---|
@@ -47,7 +47,7 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 | Send | <kbd>Return</kbd> |
 | New line | <kbd>⇧</kbd> <kbd>Return</kbd> |
 | Dictate, then stop | the microphone, or <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>V</kbd> from any app (<kbd>⌘</kbd> <kbd>D</kbd> in the bar) |
-| See the whole conversation | the arrow, or <kbd>⌘</kbd> <kbd>E</kbd> |
+| See the last messages | the arrow, or <kbd>⌘</kbd> <kbd>E</kbd> |
 | Open the session where it lives | the arrow in a square, or <kbd>⌘</kbd> <kbd>O</kbd> |
 | Stop an answer the bar started | the square, in place of the send button |
 | Put it on the desktop | <kbd>✕</kbd> |
@@ -61,7 +61,7 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 
 A **closed** session, or a new one, answers right in the bar.
 
-For a session that is **open** somewhere, Piaf copies your text and brings that session forward: paste it with <kbd>⌘</kbd> <kbd>V</kbd> and press Return.
+For a session that is **open** somewhere, Piaf copies your text and brings its app forward: paste it with <kbd>⌘</kbd> <kbd>V</kbd> and press Return.
 
 To skip that step, right-click the bird in the menu bar and turn on *Send straight into open sessions*. Piaf then adds three [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`, next to yours, and keeps a copy of the file. Open your sessions again once, and what you write reaches Claude even while it works.
 
@@ -76,14 +76,16 @@ Everything happens on your Mac, with what Claude Code already writes there:
 
 ## Privacy and safety
 
-- No server, no account, no statistics. Piaf itself makes no network request; Claude Code talks to Anthropic as usual.
-- It never answers a permission prompt for you: when Claude waits for a choice, the bird says so and opens the session. And it never uses `bypassPermissions`, even if the session was in that mode.
+- No server, no account, no statistics. Piaf itself makes no network request. Claude Code talks to Anthropic as usual, and macOS may download Apple's speech model the first time you dictate.
+- It never answers a permission prompt for you: when Claude waits for a choice, the bird says so, with a button to open the session. And it never uses `bypassPermissions`, even if the session or your settings do.
 - The microphone is asked for the first time you dictate, and only then.
 - It changes one file of Claude Code, `settings.json`, only when you turn on direct sending. Turning it off removes the three hooks and leaves the rest as it was.
 
 ## Good to know
 
 - Piaf is not notarized by Apple. The command above works as is. If you download the zip in a browser instead, macOS blocks it the first time: open *System Settings › Privacy & Security* and choose *Open Anyway*.
+- Piaf does not read your shell settings. If your terminal gives Claude Code an API key, a proxy or `CLAUDE_CONFIG_DIR`, closed sessions answered in the bar do not see them.
+- On macOS 14 and 15, the voice shortcut starts the dictation of macOS, which you turn on in *System Settings › Keyboard*.
 - It reads files that Claude Code keeps for itself. A new version of Claude Code may move them; if a session no longer shows up, [open an issue](https://github.com/qmfire18-source/piaf/issues).
 - An answer given in the bar to a closed session appears in VS Code the next time you open that session.
 - It is a Mac app: there is no Windows or Linux version.
@@ -91,7 +93,7 @@ Everything happens on your Mac, with what Claude Code already writes there:
 
 ## Build it yourself
 
-You need Apple's command line tools (`xcode-select --install`), not Xcode.
+You need Apple's command line tools with the macOS 26 SDK (`xcode-select --install`), not Xcode.
 
 ```sh
 git clone https://github.com/qmfire18-source/piaf && cd piaf

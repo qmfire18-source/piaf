@@ -42,7 +42,7 @@ chmod +x "$H/claude"; rm "$H/.claude/sessions/$$.json"; mkdir -p "$H/site"; sed 
 printf '{"type":"user","permissionMode":"bypassPermissions","entrypoint":"sdk-cli","timestamp":"2026-01-01T10:00:07.000Z","message":{"role":"user","content":"More"}}\n' >> "$H/.claude/projects/-Users-me-site/$I.jsonl"
 ok "closed session: still listed after the bar continued it" "$("$P" --list | cut -d'|' -f2,3)" " closed | VS Code "
 ok "closed session: answered without VS Code" "$(PIAF_CLAUDE="$H/claude" "$P" --send $I 'Hello, "you"')" "$I"
-ok "closed session: same session, same folder, never bypassPermissions" "$(cat "$H/called")" "--print --output-format json --resume $I | Hello, \"you\" | $(cd "$H/site" && pwd -P) | 1"
+ok "closed session: same session, same folder, never bypassPermissions" "$(cat "$H/called")" "--print --output-format json --resume $I --permission-mode default | Hello, \"you\" | $(cd "$H/site" && pwd -P) | 1"
 
 echo '{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-app"}]}]}}' > "$H/.claude/settings.json"; cp "$H/.claude/settings.json" "$H/first.json"
 osascript -l JavaScript hook/settings.js add >/dev/null; osascript -l JavaScript hook/settings.js add >/dev/null
@@ -50,4 +50,8 @@ ok "settings: three hooks, even after two installs" "$(grep -c piaf-hook.sh "$H/
 has "settings: other hooks stay" "$(cat "$H/.claude/settings.json")" other-app
 osascript -l JavaScript hook/settings.js remove >/dev/null
 ok "settings: back to the start after removal" "$(/usr/bin/python3 -c "import json;print(json.load(open('$H/.claude/settings.json'))==json.load(open('$H/first.json')))")" True
+mv "$H/.claude/settings.json" "$H/dotfile.json"; ln -s "$H/dotfile.json" "$H/.claude/settings.json"
+osascript -l JavaScript hook/settings.js add >/dev/null; osascript -l JavaScript hook/settings.js remove >/dev/null
+ok "settings: a link to your dotfiles stays a link" "$([ -L "$H/.claude/settings.json" ] && echo yes)" yes
+ok "settings: the copy is the file before Piaf" "$(grep -c piaf-hook.sh "$H/dotfile.json.before-piaf")" 0
 [ $F = 0 ] && echo "All good." ; exit $F

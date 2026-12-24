@@ -5,6 +5,7 @@ import Speech
 
 @available(macOS 26.0, *)
 final class Dictation {
+    static var works: Bool { SpeechTranscriber.isAvailable }  // not on every Mac
     private let engine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?, input: AsyncStream<AnalyzerInput>.Continuation?, reader: Task<Void, Error>?
     private(set) var text = ""  // what is certain

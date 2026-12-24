@@ -63,12 +63,15 @@ enum Transcript {
 
 /// Messages on their way to a session. hook/piaf-hook.sh hands them to Claude Code, then moves them to « read ».
 enum Mailbox {
-    /// The hook of the app, copied where settings.json points to, so that it outlives an update or a move of the app.
+    /// The hook of the app and what removes it, copied where settings.json points to, so that they outlive an update or a move of the app.
     static func prepare() {
-        let fm = FileManager.default, d = Paths.inbox.deletingLastPathComponent(), to = d.appendingPathComponent("piaf-hook.sh")
+        let fm = FileManager.default, d = Paths.inbox.deletingLastPathComponent()
         try? fm.createDirectory(at: Paths.inbox, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        guard let from = Bundle.main.url(forResource: "piaf-hook", withExtension: "sh"), let new = try? Data(contentsOf: from), new != (try? Data(contentsOf: to)) else { return }
-        try? new.write(to: to, options: .atomic); try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: to.path)
+        for n in ["piaf-hook.sh", "settings.js"] {
+            let to = d.appendingPathComponent(n)
+            guard let from = Bundle.main.resourceURL?.appendingPathComponent(n), let new = try? Data(contentsOf: from), new != (try? Data(contentsOf: to)) else { continue }
+            try? new.write(to: to, options: .atomic); try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: to.path)
+        }
     }
     static var isOn: Bool { (try? String(contentsOf: Paths.claude.appendingPathComponent("settings.json"), encoding: .utf8))?.contains("piaf-hook.sh") ?? false }
 

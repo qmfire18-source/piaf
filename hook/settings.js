@@ -2,7 +2,7 @@
 //   osascript -l JavaScript hook/settings.js add|remove
 ObjC.import("Foundation")
 function run(a) {
-  const env = $.NSProcessInfo.processInfo.environment.js, home = (env.PIAF_HOME || env.HOME).js, f = home + "/.claude/settings.json", fm = $.NSFileManager.defaultManager
+  const env = $.NSProcessInfo.processInfo.environment.js, home = (env.PIAF_HOME || env.HOME).js, f = $(home + "/.claude/settings.json").stringByResolvingSymlinksInPath.js, fm = $.NSFileManager.defaultManager
   const text = fm.fileExistsAtPath(f) ? $.NSString.stringWithContentsOfFileEncodingError(f, $.NSUTF8StringEncoding, null).js : "{}"
   const s = JSON.parse(text), h = s.hooks || {}, cmd = '"' + home + '/Library/Application Support/Piaf/piaf-hook.sh" '
   for (const e of Object.keys(h)) {
@@ -16,6 +16,6 @@ function run(a) {
   }
   if (Object.keys(h).length) s.hooks = h; else delete s.hooks
   const write = (t, p) => $(t).writeToFileAtomicallyEncodingError(p, true, $.NSUTF8StringEncoding, null)
-  if (fm.fileExistsAtPath(f)) write(text, f + ".before-piaf")
+  if (fm.fileExistsAtPath(f) && !text.includes("piaf-hook.sh")) write(text, f + ".before-piaf")  // the file as it was before Piaf
   return write(JSON.stringify(s, null, 2) + "\n", f) ? "ok" : "could not write " + f
 }
