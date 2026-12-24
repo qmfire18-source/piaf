@@ -20,7 +20,7 @@ take() {  # every waiting message, in order; « mv » makes sure that only one t
     done
     [ -n "$T" ]
 }
-HEAD="The user has just written this message to this session, from Piaf, their floating bar on this Mac. Treat it like a message typed here and answer it in the session: Piaf shows them your answer."
+HEAD="The user has just written this message to this session, from Piaf, their floating bar on this Mac. Treat it like a message typed here and answer it in the session: Piaf shows them your answer. The window of the session does not show their message, so begin your next text with it, word for word, as a Markdown quote (each line starts with « > »), then answer below."
 
 case "$1" in
 tool)

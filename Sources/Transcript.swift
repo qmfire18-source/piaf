@@ -33,7 +33,18 @@ enum Transcript {
             }
         }
         list = Array(list.suffix(40)); cache[id] = (done, list)
-        return Array((list + Mailbox.messages(id)).sorted { $0.date < $1.date }.suffix(40))
+        let sent = Mailbox.messages(id)
+        return Array((list.map { unquoted($0, sent) } + sent).sorted { $0.date < $1.date }.suffix(40))
+    }
+
+    /// An answer begins with a copy of the message written here, for the window of the session, which does not show it. The bar does: it leaves the copy out.
+    static func unquoted(_ m: Message, _ sent: [Message]) -> Message {
+        guard !m.mine, m.text.hasPrefix(">") else { return m }
+        func plain(_ t: String) -> String { String(t.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(24)) }
+        let lines = m.text.components(separatedBy: "\n"), quote = lines.prefix { $0.hasPrefix(">") }, start = plain(quote.joined())
+        let rest = lines.dropFirst(quote.count).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !start.isEmpty, !rest.isEmpty, sent.contains(where: { plain($0.text) == start }) else { return m }
+        return Message(id: m.id, mine: false, text: rest, date: m.date, delivered: m.delivered, cut: m.cut)
     }
 
     static func add(_ lines: [Data], to list: inout [Message]) {

@@ -70,7 +70,7 @@ For a session that is **open** somewhere, in VS Code for instance, Piaf needs th
 - **Claude is at rest:** your message wakes the session up, in a second or two.
 - **The session was already open, and at rest, when you turned direct sending on:** Claude Code starts to listen at the end of its next answer. Your text waits in the bar; write one word in that session, only once, and it leaves by itself.
 
-A text never leaves the bar before it is really on its way, and one that no session took comes back. Claude Code shows your message to Claude as a note from a hook, not as a bubble of yours: in VS Code you see the answer, and the bar shows both.
+A text never leaves the bar before it is really on its way, and one that no session took comes back. Claude Code shows your message to Claude as a note from a hook, not as a bubble of yours, so Piaf asks Claude to begin its answer with a copy of it: in VS Code you see your words as a quote, then the answer.
 
 ## How it works
 

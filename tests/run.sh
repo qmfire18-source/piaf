@@ -38,6 +38,12 @@ has "hook: delivers while Claude works" "$(cat "$H/me.json" | bash hook/piaf-hoo
 ok "hook: delivered only once" "$(cat "$H/me.json" | bash hook/piaf-hook.sh tool)" ""
 (sleep 2; printf 'Wake up' > "$BOX/2.000.txt") & OUT=$(cat "$H/me.json" | bash hook/piaf-hook.sh wait 2>&1); C=$?
 ok "hook: wakes the session up (code 2)" "$C" 2; has "hook: with the message" "$OUT" "Wake up"
+has "hook: asks for a copy of the message, since the window does not show it" "$OUT" "as a Markdown quote"
+said() { printf '{"type":"assistant","timestamp":"2026-01-01T10:00:0%s.000Z","message":{"id":"q%s","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"%s"}]}}\n' "$1" "$1" "$2" >> "$J"; "$P" --read $I | tail -1 | tr -s ' '; }
+cp "$J" "$H/before.jsonl"
+ok "the bar leaves out the copy of your message" "$(said 8 '> Wake up\n\nI am up.')" "CLAUDE I am up."
+ok "another quote stays" "$(said 9 '> The docs say so\n\nTrue.' | cut -c1-25)" "CLAUDE > The docs say so "
+mv "$H/before.jsonl" "$J"
 
 
 cat > "$H/claude" <<'C'
