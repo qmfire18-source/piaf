@@ -1,4 +1,4 @@
-// The bird at the top of the screen, beside the notch. It is always there: still when nothing happens, with a grey light while Claude works,
+// The bird at the top of the screen, on the left of the notch. It is always there: still when nothing happens, with a grey light while Claude works,
 // and with a green one when Claude has finished (white when it needs an answer), which it also says. A click opens it: the last sessions and their answers.
 import AppKit
 import SwiftUI
@@ -16,7 +16,6 @@ struct Row: Identifiable, Equatable { let id: String, title: String, detail: Str
     @Published var intro = false  // the first time, it says what its light means
     @Published var over = false { didSet { if !over, oldValue, shape == .telling { fold(after: 1.5) } } }
     @Published var notch = CGSize(width: 0, height: 24)
-    @Published var side: CGFloat = 1  // right of the notch, or left (-1) when icons of the menu bar are there
     var answer: (Call) -> Void = { _ in }, visit: (String) -> Void = { _ in }, ask: (String) -> Void = { _ in }, fill: () -> Void = {}, menu: () -> NSMenu? = { nil }
     static let big = CGSize(width: 520, height: 460), wing: CGFloat = 44
     var silent = false  // no window, for the tests
@@ -63,24 +62,20 @@ struct Row: Identifiable, Equatable { let id: String, title: String, detail: Str
 
     // MARK: Its place
 
-    /// Beside the notch if there is one, else in the middle of the menu bar. It takes the side that the icons of the menu bar leave free.
+    /// On the left of the notch if there is one, never on the right, where the icons of the menu bar come and go. Else in the middle of the menu bar.
     func show() {
         guard on, !silent, let s = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
         let l = s.auxiliaryTopLeftArea?.maxX, r = s.auxiliaryTopRightArea?.minX, has = s.safeAreaInsets.top > 0
         let n = has ? CGSize(width: (r ?? 0) - (l ?? 0), height: s.safeAreaInsets.top) : CGSize(width: 0, height: 26), m = l.flatMap { l in r.map { ($0 + l) / 2 } } ?? s.frame.midX
-        let edge = m + n.width / 2, taken = has && ((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []).contains { w in
-            guard w[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow)), let b = w[kCGWindowBounds as String] as? NSDictionary, let q = CGRect(dictionaryRepresentation: b) else { return false }
-            return q.height < 60 && q.minY < 10 && q.maxX > edge + 1 && q.minX < edge + Self.wing
-        }
         if panel == nil { build() }
         panel?.collectionBehavior = has || !calls.isEmpty ? [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle] : [.canJoinAllSpaces, .stationary, .ignoresCycle]  // never over a film
-        let d: CGFloat = taken ? -1 : 1; if notch != n { notch = n }; if side != d { side = d }
+        if notch != n { notch = n }
         mid = m; top = s.frame.maxY; frame(big: shape != .small); if panel?.isVisible != true { panel?.orderFrontRegardless() }
     }
     /// Folded, the window is no larger than the bird: nothing else of the menu bar is under it.
     private func frame(big: Bool) {
         guard let p = panel, let h = host else { return }; let b = Self.big, all = NSRect(x: mid - b.width / 2, y: top - b.height, width: b.width, height: b.height)
-        let g: CGFloat = 14, w = notch.width + Self.wing, x = mid - w / 2 + (notch.width > 0 ? side * Self.wing / 2 : 0), r = big ? all : NSRect(x: x - g, y: top - notch.height - g, width: w + 2 * g, height: notch.height + g)
+        let g: CGFloat = 14, w = notch.width + Self.wing, x = mid - w / 2 - (notch.width > 0 ? Self.wing / 2 : 0), r = big ? all : NSRect(x: x - g, y: top - notch.height - g, width: w + 2 * g, height: notch.height + g)
         guard p.frame != r else { return }
         p.setFrame(r, display: false); h.setFrameOrigin(NSPoint(x: all.minX - r.minX, y: r.height - b.height)); p.displayIfNeeded()
     }
@@ -123,13 +118,13 @@ struct BeaconView: View {
             .frame(width: w).background { shape.fill(.black) }
             .overlay {
                 if let l {
-                    if hugs { shape.stroke(line(l), lineWidth: 10).mask(alignment: b.side > 0 ? .leading : .trailing) { Rectangle().frame(width: b.notch.width - r) } }
+                    if hugs { shape.stroke(line(l), lineWidth: 10).mask(alignment: .trailing) { Rectangle().frame(width: b.notch.width - r) } }
                     else { shape.stroke(line(l), lineWidth: 1.2) }
                 }
             }
             .clipShape(shape).background { if hugs, let l { shape.inset(by: -1).fill(line(l)) } }
             .shadow(color: call == nil ? .clear : light!.opacity(small ? 0.3 : 0.42), radius: small ? 8 : 20, y: hugs ? 0 : small ? 2 : 3)
-            .offset(x: small && b.notch.width > 0 ? b.side * Beacon.wing / 2 : 0).onHover { b.over = $0 }
+            .offset(x: small && b.notch.width > 0 ? -Beacon.wing / 2 : 0).onHover { b.over = $0 }
             Spacer(minLength: 0)
         }.frame(width: Beacon.big.width, height: Beacon.big.height, alignment: .top).foregroundStyle(.white)
     }
@@ -145,7 +140,7 @@ struct BeaconView: View {
                 if let l = light { lamp(l, 7) }
             }.frame(width: Beacon.wing, height: b.notch.width > 0 ? b.notch.height - 0.5 : b.notch.height).contentShape(Rectangle())  // macOS rounds the height of the camera housing up
         }.buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 10)).help(call.map { head + ", " + $0.title } ?? head).accessibilityLabel(head)
-            .frame(maxWidth: .infinity, alignment: b.notch.width == 0 ? .center : b.side > 0 ? .trailing : .leading)
+            .frame(maxWidth: .infinity, alignment: b.notch.width == 0 ? .center : .leading)
     }
     private func lamp(_ c: Color, _ d: CGFloat) -> some View { Circle().fill(c).frame(width: d, height: d).shadow(color: call == nil ? .clear : c, radius: 4) }
     private var head: String { call.map { $0.asks ? T("Claude needs your answer", "Claude attend ta réponse") : T("Claude is done", "Claude a fini") } ?? (b.works.isEmpty ? T("Claude is at rest", "Rien en cours") : T("Claude is working", "Claude travaille")) }

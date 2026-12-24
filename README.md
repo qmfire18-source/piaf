@@ -96,7 +96,7 @@ Everything happens on your Mac, with what Claude Code already writes there:
 - On macOS 14 and 15, the voice shortcut starts the dictation of macOS, which you turn on in *System Settings › Keyboard*.
 - It reads files that Claude Code keeps for itself. A new version of Claude Code may move them; if a session no longer shows up, [open an issue](https://github.com/qmfire18-source/piaf/issues).
 - An answer given in the bar to a closed session appears in VS Code the next time you open that session.
-- The bird takes 44 points of the menu bar, on the side of the notch that your icons leave free. If the menus of an app reach that far, it steps aside while they are open.
+- The bird takes 44 points of the menu bar, always on the left of the notch. If the menus of an app reach that far, it steps aside while they are open.
 - It is a Mac app: there is no Windows or Linux version.
 - The bar speaks English and French, like your Mac.
 
