@@ -1,0 +1,39 @@
+#!/bin/sh
+# Hands the messages written in Piaf to the right Claude Code session. Claude Code runs it from ~/.claude/settings.json:
+#   piaf-hook.sh tool   after each tool call: delivers the message while Claude works
+#   piaf-hook.sh wait   when Claude is done: waits in the background, and wakes it up at the first message
+# It only reads the folder below, on this Mac. It never answers a permission prompt and changes no permission.
+case "$PIAF$CLAUDE_CODE_ENTRYPOINT" in 1*|sdk-*) exit 0;; esac  # started by a program or by the bar itself: no one is waiting
+B="${PIAF_HOME:-$HOME}/Library/Application Support/Piaf/inbox"
+if [ "$1" = tool ]; then ls "$B"/*/*.txt >/dev/null 2>&1 || exit 0; fi  # nothing to deliver: the usual case, out at once
+E=$(cat); S=$(printf %s "$E" | sed -n 's/.*"session_id" *: *"\([0-9a-f-]\{36\}\)".*/\1/p' | head -1); [ -n "$S" ] || exit 0
+printf %s "$E" | grep -q '"agent_id" *:' && exit 0  # a subagent: the message is for the session itself
+D="$B/$S"; mkdir -p "$D/read"; chmod 700 "$B" "$D"
+
+take() {  # every waiting message, in order; « mv » makes sure that only one taker gets each
+    T=""
+    for f in "$D"/*.txt; do
+        [ -f "$f" ] || continue
+        n="$D/read/$(basename "$f")"; mv "$f" "$n" 2>/dev/null || continue
+        T="$T$(cat "$n")
+"
+    done
+    [ -n "$T" ]
+}
+HEAD="The user has just written this message to this session, from Piaf, their floating bar on this Mac. Treat it like a message typed here and answer it in the session: Piaf shows them your answer."
+
+case "$1" in
+tool)
+    take || exit 0
+    TXT="$HEAD
+
+$T" /usr/bin/python3 -c 'import json,os; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":os.environ["TXT"]}}))' ;;
+wait)
+    echo $$ > "$D/.watch"; P=$PPID
+    while :; do
+        [ "$(cat "$D/.watch" 2>/dev/null)" = $$ ] || exit 0  # a newer watch took over
+        kill -0 "$P" 2>/dev/null || { rm -f "$D/.watch"; exit 0; }  # the session is closed
+        if take; then rm -f "$D/.watch"; printf '%s\n\n%s' "$HEAD" "$T" >&2; exit 2; fi
+        sleep 1
+    done ;;
+esac
