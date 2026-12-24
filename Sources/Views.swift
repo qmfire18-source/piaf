@@ -4,8 +4,8 @@ import SwiftUI
 extension Color { static let done = Color(red: 0.2, green: 0.84, blue: 0.44), ink = Color(white: 0.095), dim = Color(white: 0.62) }
 
 struct Ring<S: InsettableShape>: ViewModifier {  // where the keyboard is
-    let shape: S; @FocusState private var on: Bool
-    func body(content: Content) -> some View { content.focused($on).focusEffectDisabled().overlay { if on { shape.strokeBorder(.white, lineWidth: 1.5) } } }
+    let shape: S; @FocusState private var on: Bool; @Environment(\.controlActiveState) private var window
+    func body(content: Content) -> some View { content.focused($on).focusEffectDisabled().overlay { if on, window == .key { shape.strokeBorder(.white, lineWidth: 1.5) } } }
 }
 extension View { func ring(_ s: some InsettableShape) -> some View { modifier(Ring(shape: s)) } }
 
