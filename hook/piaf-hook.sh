@@ -6,6 +6,8 @@
 case "$PIAF$CLAUDE_CODE_ENTRYPOINT" in 1*|sdk-*) exit 0;; esac  # started by a program or by the bar itself: no one is waiting
 B="${PIAF_HOME:-$HOME}/Library/Application Support/Piaf/inbox"
 if [ "$1" = tool ]; then ls "$B"/*/*.txt >/dev/null 2>&1 || exit 0; fi  # nothing to deliver: the usual case, out at once
+# « claude -p » started from inside a session inherits its entry point. No terminal and -p: a program waits for the end of it, and « wait » would hold it for hours
+case "$(ps -o tty= -o command= -p $PPID 2>/dev/null)" in '??'*' -p '*|'??'*' -p'|'??'*' --print'*) exit 0;; esac
 E=$(cat); S=$(printf %s "$E" | sed -n 's/.*"session_id" *: *"\([0-9a-f-]\{36\}\)".*/\1/p' | head -1); [ -n "$S" ] || exit 0
 printf %s "$E" | grep -q '"agent_id" *:' && exit 0  # a subagent: the message is for the session itself
 D="$B/$S"; mkdir -p "$D/read"; chmod 700 "$B" "$D"

@@ -33,6 +33,10 @@ ok "hook: silent when there is nothing" "$(cat "$H/me.json" | bash hook/piaf-hoo
 mkdir -p "$BOX"; printf 'Say "hi" & é' > "$BOX/1.000.txt"
 ok "hook: a subagent does not take the message" "$(cat "$H/sub.json" | bash hook/piaf-hook.sh tool)" ""
 ok "hook: silent in a run without a window" "$(cat "$H/me.json" | PIAF=1 bash hook/piaf-hook.sh tool)" ""
+inside() { CLAUDE_CODE_ENTRYPOINT=claude-vscode /usr/bin/python3 -c 'import subprocess,sys; print(subprocess.run(["sh","-c","bash hook/piaf-hook.sh "+sys.argv[2]+"; :","claude"]+sys.argv[3:], stdin=open(sys.argv[1]), start_new_session=True, timeout=4, capture_output=True, text=True).stdout)' "$@" 2>&1 | tail -1; }
+ok "hook: « claude -p » started by a session is not held" "$(inside "$H/other.json" wait -p "Say ok")" ""
+ok "hook: nor does it take the message" "$(inside "$H/me.json" tool --print --model opus)" ""
+has "hook: the window of an editor is still served" "$(inside "$H/other.json" wait --output-format stream-json --input-format stream-json)" "timed out"
 ok "hook: another session does not take it" "$(cat "$H/other.json" | bash hook/piaf-hook.sh tool)" ""
 has "hook: delivers while Claude works" "$(cat "$H/me.json" | bash hook/piaf-hook.sh tool | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" 'Say "hi" & é'
 ok "hook: delivered only once" "$(cat "$H/me.json" | bash hook/piaf-hook.sh tool)" ""
