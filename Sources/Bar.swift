@@ -154,8 +154,8 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
     /// Asks first: this is the only thing that changes a file of Claude Code.
     @objc private func toggleDirect() {
         let on = Mailbox.isOn, a = NSAlert(); a.messageText = on ? T("Stop sending straight into open sessions?", "Ne plus envoyer directement dans les discussions ouvertes ?") : T("Send straight into open sessions?", "Envoyer directement dans les discussions ouvertes ?")
-        a.informativeText = on ? T("Piaf removes its three hooks from ~/.claude/settings.json. It will only be able to write to closed sessions and to new ones.", "Piaf retire ses trois crochets de ~/.claude/settings.json. Il ne pourra plus écrire que dans les discussions fermées et les nouvelles.")
-            : T("Piaf adds three hooks to ~/.claude/settings.json, next to yours, so that Claude Code picks up what you write here. A copy of the file is kept beside it. It changes no permission.", "Piaf ajoute trois crochets à ~/.claude/settings.json, à côté des tiens, pour que Claude Code prenne ce que tu écris ici. Une copie du fichier est gardée à côté. Aucune autorisation ne change.")
+        a.informativeText = on ? T("Piaf removes its hooks from ~/.claude/settings.json. It will only be able to write to closed sessions and to new ones.", "Piaf retire ses crochets de ~/.claude/settings.json. Il ne pourra plus écrire que dans les discussions fermées et les nouvelles.")
+            : T("Piaf adds four hooks to ~/.claude/settings.json, next to yours, so that Claude Code picks up what you write here. A copy of the file is kept beside it. It changes no permission.", "Piaf ajoute quatre crochets à ~/.claude/settings.json, à côté des tiens, pour que Claude Code prenne ce que tu écris ici. Une copie du fichier est gardée à côté. Aucune autorisation ne change.")
         a.addButton(withTitle: on ? T("Turn off", "Désactiver") : T("Turn on", "Activer")); a.addButton(withTitle: T("Cancel", "Annuler")); NSApp.activate(ignoringOtherApps: true)
         if a.runModal() == .alertFirstButtonReturn, direct(!on) { on ? say() : whisper(T("Direct sending is on.", "L'envoi direct est activé.")) }
     }
@@ -402,13 +402,16 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
     }
     /// One click, once: then the text that waits in the bar is sent.
     func askForDirect() {
-        say(T("Not sent yet. To write straight into your open sessions, Piaf adds three hooks to ~/.claude/settings.json, once and for all.", "Pas encore envoyé. Pour écrire directement dans tes discussions ouvertes, Piaf ajoute trois crochets à ~/.claude/settings.json, une fois pour toutes."),
+        say(T("Not sent yet. To write straight into your open sessions, Piaf adds four hooks to ~/.claude/settings.json, once and for all.", "Pas encore envoyé. Pour écrire directement dans tes discussions ouvertes, Piaf ajoute quatre crochets à ~/.claude/settings.json, une fois pour toutes."),
             T("Turn on and send", "Activer l'envoi direct")) { if self.direct(true) { self.send() } }
         notice.other = T("Open the session", "Ouvrir la discussion"); notice.instead = { self.open() }
     }
     /// Open since before the direct sending: Claude Code starts to listen at the end of its next answer.
     private func hold(_ s: Session) {
         waiting = (s.id, draft)
+        if !Mailbox.isComplete {  // turned on before Piaf 1.0.9: nobody listens after a turn that ended on the usage limit
+            return say(T("Not sent yet. Claude stopped on an error, such as the usage limit, and no longer listens. Piaf can add one more hook to ~/.claude/settings.json, so that it always does.", "Pas encore envoyé. Claude s'est arrêté sur une erreur, comme la limite d'utilisation, et n'écoute plus. Piaf peut ajouter un crochet à ~/.claude/settings.json pour qu'il écoute toujours."), T("Add it", "L'ajouter")) { if self.direct(true) { self.hold(s) } }
+        }
         say(T("Not sent yet. This session was open before direct sending. Write it one word in \(s.app), only once: your text then leaves by itself.", "Pas encore envoyé. Cette discussion était ouverte avant l'envoi direct. Écris-lui un mot dans \(s.app), une seule fois : ton texte partira tout seul."), T("Open", "Ouvrir")) { self.open() }
     }
     private func edited() {

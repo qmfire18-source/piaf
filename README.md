@@ -88,7 +88,7 @@ Everything happens on your Mac, with what Claude Code already writes there:
 - No server, no account, no statistics. Piaf itself makes no network request. Claude Code talks to Anthropic as usual, and macOS may download Apple's speech model the first time you dictate.
 - It never answers a permission prompt for you: when Claude waits for a choice, the bird says so, with a button to open the session. And it never uses `bypassPermissions`, even if the session or your settings do.
 - The microphone is asked for the first time you dictate, and only then.
-- It changes one file of Claude Code, `settings.json`, only when you turn on direct sending. Turning it off removes the three hooks and leaves the rest as it was.
+- It changes one file of Claude Code, `settings.json`, only when you turn on direct sending. Turning it off removes its hooks and leaves the rest as it was.
 
 ## Good to know
 

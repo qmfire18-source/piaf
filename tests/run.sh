@@ -62,7 +62,8 @@ ok "closed session: same session, same folder, never bypassPermissions" "$(cat "
 
 echo '{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-app"}]}]}}' > "$H/.claude/settings.json"; cp "$H/.claude/settings.json" "$H/first.json"
 osascript -l JavaScript hook/settings.js add >/dev/null; osascript -l JavaScript hook/settings.js add >/dev/null
-ok "settings: three hooks, even after two installs" "$(grep -c piaf-hook.sh "$H/.claude/settings.json" | tr -d ' ')" 3
+ok "settings: four hooks, even after two installs" "$(grep -c piaf-hook.sh "$H/.claude/settings.json" | tr -d ' ')" 4
+has "settings: still listening after a turn that ended on the usage limit" "$(cat "$H/.claude/settings.json")" StopFailure
 has "settings: other hooks stay" "$(cat "$H/.claude/settings.json")" other-app
 osascript -l JavaScript hook/settings.js remove >/dev/null
 ok "settings: back to the start after removal" "$(/usr/bin/python3 -c "import json;print(json.load(open('$H/.claude/settings.json'))==json.load(open('$H/first.json')))")" True

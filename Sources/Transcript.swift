@@ -84,6 +84,11 @@ enum Mailbox {
             try? new.write(to: to, options: .atomic); try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: to.path)
         }
     }
+    /// The hooks of this version are all there, the one that listens after an error included.
+    static var isComplete: Bool {
+        let s = (try? Data(contentsOf: Paths.claude.appendingPathComponent("settings.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return ((s?["hooks"] as? [String: Any])?["StopFailure"]).map { "\($0)".contains("piaf-hook.sh") } ?? false
+    }
     static var isOn: Bool { (try? String(contentsOf: Paths.claude.appendingPathComponent("settings.json"), encoding: .utf8))?.contains("piaf-hook.sh") ?? false }
 
     /// Is the hook of this session waiting for a message? It is, from the end of an answer until the next message.

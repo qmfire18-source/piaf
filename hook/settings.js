@@ -1,4 +1,4 @@
-// Adds or removes the three Piaf hooks in ~/.claude/settings.json, next to the ones already there. Keeps a copy of the file first.
+// Adds or removes the four Piaf hooks in ~/.claude/settings.json, next to the ones already there. Keeps a copy of the file first.
 //   osascript -l JavaScript hook/settings.js add|remove
 ObjC.import("Foundation")
 function run(a) {
@@ -12,7 +12,8 @@ function run(a) {
   if (a[0] === "add") {
     const add = (e, x) => (h[e] = h[e] || []).push({ hooks: [Object.assign({ type: "command" }, x)] })
     add("PostToolUse", { command: cmd + "tool", timeout: 10 })
-    for (const e of ["Stop", "SessionStart"]) add(e, { command: cmd + "wait", asyncRewake: true, timeout: 86400 })
+    // StopFailure: the turn ended on an error, such as the usage limit. « Stop » does not run then, and no one would be listening any more
+    for (const e of ["Stop", "StopFailure", "SessionStart"]) add(e, { command: cmd + "wait", asyncRewake: true, timeout: 86400 })
   }
   if (Object.keys(h).length) s.hooks = h; else delete s.hooks
   const write = (t, p) => $(t).writeToFileAtomicallyEncodingError(p, true, $.NSUTF8StringEncoding, null)
