@@ -51,7 +51,7 @@ struct BarView: View {
     /// One text field for every shape of the bar: it keeps the keyboard and the text while the rest changes around it.
     private var content: some View {
         VStack(spacing: 0) {
-            if bar.expanded { talk } else if let m = bar.fresh {
+            if bar.pinned, bar.low { if bar.notice.text.isEmpty, bar.draft.count < 40, !bar.draft.contains("\n") { glance } } else if bar.expanded { talk } else if let m = bar.fresh {
                 Button { bar.expand(true) } label: { Text(styled(m.text)).font(.system(size: 13)).lineSpacing(2).lineLimit(5).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 8)).help(T("Read everything", "Tout lire")).padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 4)
             }
@@ -90,6 +90,24 @@ struct BarView: View {
             } }
         }
     }
+    /// The small widget: which session, and one line on where it is.
+    private var glance: some View {
+        HStack(spacing: 10) {
+            Dot(busy: bar.busy, done: isDone, open: bar.session?.isOpen ?? true, moving: bar.inSight && !still)
+            VStack(alignment: .leading, spacing: 2) {
+                picker.font(.system(size: 13, weight: .semibold))
+                Text(situation).font(.system(size: 11.5)).foregroundStyle(isDone && !bar.busy ? Color(red: 0.35, green: 0.87, blue: 0.54) : Color.dim).lineLimit(1)
+            }
+            Spacer(minLength: 0); more
+            RoundButton(icon: "macwindow.on.rectangle", help: T("Read and answer above the windows (or drag it)", "Lire et répondre au-dessus des fenêtres (ou fais-la glisser)")) { bar.toggle() }
+        }.padding(.horizontal, 14).frame(maxHeight: .infinity)
+    }
+    private var situation: String {
+        if bar.busy { return T("Claude is working", "Claude travaille") }
+        if isDone { return T("Claude is done, your turn", "Claude a fini, à toi") }
+        if let m = bar.shown.last(where: { !$0.mine }) { return String(styled(m.text).characters).split(separator: "\n").first.map(String.init) ?? "" }
+        return T("Nothing here yet", "Rien pour l'instant")
+    }
     private var more: some View {  // the same menu as a right click
         Button { bar.openMenu() } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.dim).frame(width: 20, height: 30).contentShape(Rectangle()) }
             .buttonStyle(.plain).ring(RoundedRectangle(cornerRadius: 6)).help(T("Menu", "Menu")).accessibilityLabel(T("Menu", "Menu"))
@@ -125,7 +143,7 @@ struct BarView: View {
         HStack(alignment: .bottom, spacing: 8) {
             if !bar.expanded { Dot(busy: bar.busy, done: isDone, open: bar.session?.isOpen ?? true, moving: bar.inSight && !still).padding(.bottom, 1) }
             if !bar.expanded, !writing { picker.font(.system(size: 12.5, weight: .medium)).frame(maxWidth: 128, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.bottom, 7); Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.bottom, 6) }
-            Field(bar: bar, prompt: prompt, lines: bar.pinned ? 5 : bar.expanded ? 8 : 10)
+            Field(bar: bar, prompt: prompt, lines: bar.pinned ? (bar.low ? 4 : 5) : bar.expanded ? 8 : 10)
                 .overlay(alignment: .topLeading) { if bar.draft.isEmpty { Text(prompt).font(.system(size: 14)).foregroundStyle(Color.dim).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) } }
                 .padding(.vertical, 6.5).padding(.leading, bar.expanded ? 5 : 0)
             if bar.listening { Listening(bar: bar, meter: bar.meter) } else { RoundButton(icon: "mic.fill", help: T("Dictate (⌘D, or ⌃⌥V from anywhere)", "Dicter (⌘D, ou ⌃⌥V de partout)")) { bar.dictate() }.opacity(bar.preparing ? 0.5 : 1) }

@@ -55,6 +55,7 @@ Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>C</kbd> from any app to call it.
 | Put it on the desktop | <kbd>✕</kbd> |
 | Take it off the desktop | drag it, or its window button |
 | Choose its place on the desktop | drag it there, then right-click it: *Make this its place on the desktop* |
+| Make it a small widget, or a tall one | pull its edges once it lies on the desktop |
 | Give the keyboard back to your app | <kbd>Esc</kbd> |
 | Answer when the bird calls | click its message |
 | See your last sessions and their answers | click the bird; again, or anywhere else, to fold it |

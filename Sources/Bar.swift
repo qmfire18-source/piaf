@@ -35,6 +35,7 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
     @Published var draft = "" { didSet { if draft != oldValue { edited() } } }
     @Published var expanded = false
     @Published var pinned = false  // lying on the desktop, under the windows, like a widget
+    @Published var low = false  // a small place on the desktop: the session, what Claude is doing and the field, without the conversation
     @Published var fresh: Message?  // the answer Claude just finished
     @Published var notice = Notice()
     @Published var focusRequest = 0
@@ -193,6 +194,7 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
             p.animator().setFrame(r, display: true); p.animator().alphaValue = 1
         }, completionHandler: { MainActor.assumeIsolated { self.moving = false; p.invalidateShadow(); then() } })
     }
+    static let small: CGFloat = 170
     private var place: NSRect {
         if let s = defaults.string(forKey: "place") { let k = NSRectFromString(s); if k.width >= 300, NSScreen.screens.contains(where: { $0.frame.contains(k) }) { return k } }
         let e = NSScreen.main?.visibleFrame ?? .zero; return NSRect(x: e.minX + 8, y: e.minY + 8, width: 344, height: 300)
@@ -202,8 +204,9 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
         guard let p = panel, !pinned else { return }
         if listening || preparing { Task { await stopDictation() } }
         called = false; fresh = nil; defaults.set(true, forKey: "pinned"); defaults.set(true, forKey: "visible"); snap?.cancel()
-        withAnimation(.smooth(duration: 0.4)) { pinned = true; expanded = true }
-        let home = place, hidden = covered(home); p.minSize = NSSize(width: 300, height: 40)
+        let home = place, hidden = covered(home)
+        withAnimation(.smooth(duration: 0.4)) { pinned = true; expanded = true; low = home.height < Self.small }
+        p.minSize = NSSize(width: 300, height: 40)
         glide(p, to: home) {  // it flies above the windows, then goes under them
             guard self.pinned else { return }
             guard hidden else { self.dress(p); p.orderFrontRegardless(); return }
@@ -239,7 +242,7 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
     func release() { if listening || preparing { Task { await stopDictation() } }; fresh = nil; panel?.orderOut(nil); panel?.orderFrontRegardless() }
 
     private func build() {
-        pinned = defaults.bool(forKey: "pinned"); expanded = pinned
+        pinned = defaults.bool(forKey: "pinned"); expanded = pinned; low = pinned && place.height < Self.small
         let p = BarPanel(contentRect: pinned ? place : floating, styleMask: [.nonactivatingPanel, .borderless, .resizable], backing: .buffered, defer: false)
         p.hidesOnDeactivate = false; p.isMovableByWindowBackground = true; p.isReleasedWhenClosed = false
         p.isOpaque = false; p.backgroundColor = .clear; p.appearance = NSAppearance(named: .darkAqua); dress(p); p.delegate = self
@@ -271,7 +274,8 @@ struct Notice { var id = UUID(), text = "", button = "", act: @MainActor () -> V
     func windowDidMove(_ n: Notification) { settle() }
     func windowDidBecomeKey(_ n: Notification) { typing = true }
     func windowDidResignKey(_ n: Notification) { typing = false }
-    func windowDidEndLiveResize(_ n: Notification) { settle() }
+    func windowDidResize(_ n: Notification) { if pinned, !moving, let h = panel?.frame.height, low != (h < Self.small) { low.toggle() } }
+    func windowDidEndLiveResize(_ n: Notification) { if pinned, let p = panel { defaults.set(NSStringFromRect(p.frame), forKey: "place") } else { settle() } }
     /// Dropped near an edge, it lines up 16 points from it. Its place is remembered.
     private func settle() {
         guard placed, !pinned, !moving else { return }; snap?.cancel()

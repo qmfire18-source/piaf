@@ -4,7 +4,7 @@
 //   piaf --read <session>              the messages it reads in one of them
 //   piaf --send <session> "text"       continues a closed session, as the bar does
 //   piaf --transcribe f.aiff          what the dictation hears in a sound file
-//   piaf --picture f.png [full|desk|answer|write|note|voice|long] a picture of the bar, to check the design
+//   piaf --picture f.png [full|desk|small|answer|write|note|voice|long] a picture of the bar, to check the design
 import AppKit
 import SwiftUI
 
@@ -54,7 +54,7 @@ case "--bird" where args.count > 2:  // --bird f.png [rest|work|folded|many|intr
         let v = icon ? NSHostingView(rootView: AnyView(ZStack { RoundedRectangle(cornerRadius: 92, style: .continuous).fill(LinearGradient(colors: [Color(white: 0.2), Color(white: 0.05)], startPoint: .top, endPoint: .bottom)).frame(width: 412, height: 412); Bird(size: 322, moving: false).offset(x: 4, y: 2); Circle().fill(Color(red: 0.2, green: 0.84, blue: 0.44)).frame(width: 34, height: 34).shadow(color: Color(red: 0.2, green: 0.84, blue: 0.44), radius: 22).offset(x: 138, y: -138) }.frame(width: 512, height: 512))) : NSHostingView(rootView: AnyView(BeaconView(b: b, still: true).frame(height: size.height, alignment: .top)))
         picture(v, size, args[2])
     }
-case "--picture" where args.count > 2:  // [full|desk|answer|write|note|voice|long]
+case "--picture" where args.count > 2:  // [full|desk|small|answer|write|note|voice|long]
     MainActor.assumeIsolated {
         let a = NSApplication.shared; a.appearance = NSAppearance(named: .darkAqua); let b = Bar(), mode = args.count > 3 ? args[3] : ""
         b.sessions = [Session(id: "1", title: T("Fix the login page", "Corriger la page de connexion"), folder: "website", app: "VS Code", date: .now, isOpen: true, isBusy: mode == "full")]; b.chosen = "1"
@@ -62,14 +62,14 @@ case "--picture" where args.count > 2:  // [full|desk|answer|write|note|voice|lo
                       Message(id: "b", mine: false, text: T("Found it: an invisible layer covers the button on small screens. I removed it and the **24 tests** pass.", "Trouvé : un calque invisible couvre le bouton sur les petits écrans. Je l'ai retiré et les **24 tests** passent."), date: .now),
                       Message(id: "c", mine: true, text: T("Great, ship it.", "Parfait, mets en ligne."), date: .now)]
         if mode == "long" { b.messages = [Message(id: "d", mine: false, text: "## Three fixes\n\nThe page is **live**. What changed:\n- the button in [login.css](src/login.css#L42)\n- the error message\n  - in English and in French\n1. first, `npm test`\n2. then the build\n\n```\nnpm run build --workspace=website --mode=production\n24 passed\n```\n\n| Page | Before | After |\n|---|---|---|\n| Login | 1.8 s | 0.4 s |\n| Home | 2.1 s | 0.6 s |", date: .now)]; b.done = ["1"] }
-        b.expanded = ["full", "desk", "long"].contains(mode); b.pinned = mode == "desk"; if mode == "answer" { b.fresh = b.messages[1] }
+        b.expanded = ["full", "desk", "small", "long"].contains(mode); b.pinned = ["desk", "small"].contains(mode); b.low = mode == "small"; if mode == "answer" { b.fresh = b.messages[1] }
         if mode == "write" { b.draft = T("On the login page, the button still jumps when the keyboard opens. Keep the same height on iPhone, and tell me what you changed before you ship it", "Sur la page de connexion, le bouton saute encore quand le clavier s'ouvre. Garde la même hauteur sur iPhone, et dis-moi ce que tu as changé avant de mettre en ligne") }
         if mode == "note" { b.draft = T("Great, ship it.", "Parfait, mets en ligne."); b.askForDirect() }
         if mode == "voice" { b.listening = true; b.draft = T("On the login page, the button still jumps when", "Sur la page de connexion, le bouton saute encore quand"); b.meter.levels = [0.1, 0.5, 0.9, 0.35, 0.7, 0.2, 0.05] }
-        let size = mode == "desk" ? NSSize(width: 344, height: 275) : NSSize(width: 560, height: ["full": 440, "long": 480, "answer": 122, "write": 112, "note": 100, "voice": 80][mode] ?? 52), v = NSHostingView(rootView: BarView(bar: b, still: true).frame(width: size.width, height: size.height))
+        let size = mode == "desk" ? NSSize(width: 344, height: 275) : mode == "small" ? NSSize(width: 343, height: 114) : NSSize(width: 560, height: ["full": 440, "long": 480, "answer": 122, "write": 112, "note": 100, "voice": 80][mode] ?? 52), v = NSHostingView(rootView: BarView(bar: b, still: true).frame(width: size.width, height: size.height))
         picture(v, size, args[2])
     }
-case let c where c.hasPrefix("--"): print("usage: piaf [--list | --read <session> | --send <session|new> \"text\" | --transcribe <sound file> | --picture <f.png> [full|desk|answer|write|note|voice|long]]"); exit(2)
+case let c where c.hasPrefix("--"): print("usage: piaf [--list | --read <session> | --send <session|new> \"text\" | --transcribe <sound file> | --picture <f.png> [full|desk|small|answer|write|note|voice|long]]"); exit(2)
 default:
     let a = NSApplication.shared, d = Delegate(); a.delegate = d; a.setActivationPolicy(.accessory); a.run()
 }
